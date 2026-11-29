@@ -1,7 +1,7 @@
 ---
 name: misuzu
 description: Respond to PR review comments semi-automatically. Fetches all review threads and comments, splits them into logical units, fixes and commits one unit at a time, then replies and resolves review threads. Use when the user wants to address PR review feedback or respond to review comments.
-argument-hint: "[manual|auto] [pr-or-review-url]"
+argument-hint: "[manual|auto] [pr-or-review-url] [request]"
 allowed-tools: >-
   Bash,
   Edit,
@@ -29,26 +29,35 @@ PRに付いたレビューへの対応を進めます。
 
 # 確認モードの決定
 
-`$ARGUMENTS`を空白で分割し、
-`manual`または`auto`と完全一致するトークンだけを、確認モードの指定として取り除きます。
-残ったトークンはPRやレビューのURLです。
+`$ARGUMENTS`を空白で分割し、各トークンを以下のように振り分けます。
+
+- `manual`または`auto`と完全一致するトークン: 確認モードの指定です。
+- `https://`などで始まるURLのトークン: PRやレビューのURLです。
+- それ以外: 自然文による追加の依頼です。
+
 `https://github.com/owner/auto-deploy/pull/1`のようにURLが`auto`を含むことがあるので、
-部分一致では判定しません。
-部分一致で判定すると、URLが壊れた上に確認まで省略されます。
+確認モードの指定は部分一致では判定しません。
+部分一致で判定すると、URLが壊れます。
 
 - `manual`: コミットと投稿のたびにユーザに確認を取ります。
 - `auto`: 確認を省略して、コミットと投稿とpushを続けて行います。
 
-確認モードの指定が無い場合は`auto`です。
+`manual`になるのは、`manual`だけが明示された場合に限ります。
+それ以外は全て`auto`です。
 作業の前に計画をplanモードで承認してもらうので、
 承認済みの計画を進める各段階でも確認を取ると手数が過剰になるためです。
 
-以下の場合は`manual`として扱い、そう判断した理由と解釈できなかった値をユーザに伝えます。
-既定が`auto`なので、解釈に失敗したまま進むと、`manual`の打ち間違いが確認の省略になるためです。
+- 確認モードの指定が無い場合は`auto`です。
+- `manual`と`auto`の両方が指定されている場合も`auto`です。
+  矛盾していることだけをユーザに伝えて、確認を待たずに進めます。
+- 「コメント全部見直してください」のような自然文が付いていても、確認モードの判定には影響しません。
+  自然文はURLの打ち間違いではなく追加の依頼なので、
+  対応対象の抽出や計画に反映します。
+- `manual`の打ち間違いらしいトークン(`manul`など)も、自然文と同じく確認モードの判定には使いません。
 
-- `manual`と`auto`の両方が指定されている。
-- 確認モードの指定を取り除いた残りのトークンが2つ以上ある。
-- 残ったトークンがURLとして解釈できない。
+URLのトークンが2つ以上ある場合は、どれを対象にするかが決まらないので、
+`get-respond-info`を実行する前にどのURLを対象にするかをユーザに確認します。
+これは対象の確認で、確認モードは変えません。
 
 計画の承認は、どちらの確認モードでも行います。
 何をどう直すかの判断は、確認モードに関わらずユーザのものです。
@@ -62,12 +71,12 @@ PRに付いたレビューへの対応を進めます。
 get-respond-info <URL>
 ```
 
-引数には、確認モードの指定を取り除いて残ったトークンをそのまま渡します。
+引数には、確認モードの決定で振り分けたURLだけを渡します。
 PRのURLのほか、`#pullrequestreview-<id>`のようなフラグメントが付いた、
 レビューやコメントのURLも渡せます。
 URLが無ければ引数なしで実行します。
 その場合はカレントブランチからPRが推定されます。
-`manual`や`auto`は渡しません。
+`manual`や`auto`や自然文は渡しません。
 URLとして解釈されて失敗します。
 
 同じセッションで既に実行していても、このスキルが呼ばれるたびに実行し直します。
@@ -151,6 +160,8 @@ GitHub取得モードでは、`conversation.json`の`headRefName`と、
 
 GitHub取得モードでは、以下の優先順位で対応対象を選びます。
 
+- 引数に自然文の依頼がある場合は、それに従います。
+  ユーザ自身の依頼なので、以下の基準より優先します。
 - `context.json`に`focus`がある場合は、それが指す対象を優先します。
   それ以外の指摘は対応対象から外して構いませんが、
   同じ根本原因の指摘は一緒に対応して構いません。
