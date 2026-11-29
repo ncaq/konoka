@@ -6,8 +6,11 @@ import { describe, expect } from "vitest";
 import { detectReviewContext } from "../src/context";
 import { FakeCommandError, fakeChildProcessSpawner } from "./fake-command";
 
-/** APIを呼ばれない前提のOctokit。作るだけでは通信しません。 */
-const dummyOctokit = new Octokit();
+/** APIを呼ばれない前提のOctokit。呼ばれたらネットワークに出ずに即座に失敗します。 */
+const dummyOctokit = new Octokit({
+  request: { fetch: () => Promise.reject(new Error("unexpected API call")) },
+  retry: { enabled: false },
+});
 
 const failingCommandLayer = fakeChildProcessSpawner(() =>
   Effect.fail(new FakeCommandError({ message: "simulated git failure" })),
