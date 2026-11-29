@@ -195,7 +195,7 @@ describe("getPrFileDiff", () => {
     }),
   );
 
-  it.effect("1件ずつでも差分が無いファイルを欠けたものとして報告する", () =>
+  it.effect("1件ずつでも変更された行の差分が無いファイルを欠けたものとして報告する", () =>
     Effect.gen(function* () {
       const { octokit, calls } = fakeOctokit([
         { filename: "a.ts", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b", changes: 2 },
@@ -206,7 +206,8 @@ describe("getPrFileDiff", () => {
 
       const fileDiff = yield* getPrFileDiff(octokit, pr);
 
-      expect(fileDiff.missingPaths).toEqual(["image.png", "huge.json"] as const);
+      // 変更された行がある`huge.json`だけが、差分が大きすぎて欠けたファイルです。
+      expect(fileDiff.missingPaths).toEqual(["huge.json"] as const);
       // 差分が無くてもヘッダは残すので、ファイルが変更されたことは差分から分かります。
       expect(parseUnifiedDiff(fileDiff.diff).map((file) => file.path)).toEqual([
         "a.ts",
@@ -232,37 +233,73 @@ describe("getPrFileDiff", () => {
 
       const fileDiff = yield* getPrFileDiff(octokit, pr);
 
-      expect(fileDiff.missingPaths).toEqual(["a.png", "b.png"] as const);
+      expect(fileDiff.missingPaths).toEqual([] as const);
       expect(calls()).toEqual([{ per_page: 100, page: 1 }] as const);
     }),
   );
 
-  it.effect("取り直す間に一覧がずれた場合は取り直した結果を使わない", () =>
+  it.effect("内容の変更を伴わないファイルは差分が無くても欠けたものとして報告しない", () =>
     Effect.gen(function* () {
-      const original = [
+      const { octokit } = fakeOctokit([
+        { filename: "image.png", status: "added", changes: 0 },
+        { filename: "empty.txt", status: "added", changes: 0 },
+        { filename: "script.sh", status: "changed", changes: 0 },
+        {
+          filename: "src/copy.ts",
+          status: "copied",
+          previous_filename: "src/original.ts",
+          changes: 0,
+        },
         { filename: "a.ts", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b", changes: 2 },
-        { filename: "b.ts", status: "modified", changes: 2 },
-      ] as const satisfies readonly FakeFile[];
-      // 取り直す時には先頭に別のファイルが増えていて、位置がずれています。
-      const shifted = [
-        { filename: "0.ts", status: "added", patch: "@@ -0,0 +1 @@\n+0", changes: 1 },
-        ...original.map((file) => ({ ...file, patch: "@@ -1 +1 @@\n-x\n+y" }) as const),
-      ] as const satisfies readonly FakeFile[];
-      const listFiles = vi.fn(({ per_page, page }: ListFilesParams) =>
-        Promise.resolve({
-          data: (per_page === 100 ? original : shifted).slice(
-            (page - 1) * per_page,
-            page * per_page,
-          ),
-        } as const),
-      );
-      const octokit = { rest: { pulls: { listFiles } } } as const as unknown as Octokit;
+      ] as const);
 
       const fileDiff = yield* getPrFileDiff(octokit, pr);
 
-      expect(fileDiff.missingPaths).toEqual(["b.ts"] as const);
-      expect(fileDiff.diff).not.toContain("0.ts");
+      // diff形式で取れた場合もhunkの無いヘッダになるだけなので、欠けたものとはしません。
+      expect(fileDiff.missingPaths).toEqual([] as const);
+      expect(fileDiff.diff).toContain(
+        (
+          [
+            "diff --git a/src/original.ts b/src/copy.ts",
+            "copy from src/original.ts",
+            "copy to src/copy.ts",
+            "--- a/src/original.ts",
+            "+++ b/src/copy.ts",
+          ] as const
+        ).join("\n"),
+      );
     }),
+  );
+
+  it.effect(
+    "取り直す間に一覧がずれた場合は取り直した結果を使わず確かめられなかったと報告する",
+    () =>
+      Effect.gen(function* () {
+        // `b.ts`は上限で`patch`が省かれ、`changes`も0になっています。
+        const original = [
+          { filename: "a.ts", status: "modified", patch: "@@ -1 +1 @@\n-a\n+b", changes: 2 },
+          { filename: "b.ts", status: "modified", changes: 0 },
+        ] as const satisfies readonly FakeFile[];
+        // 取り直す時には先頭に別のファイルが増えていて、位置がずれています。
+        const shifted = [
+          { filename: "0.ts", status: "added", patch: "@@ -0,0 +1 @@\n+0", changes: 1 },
+          ...original.map((file) => ({ ...file, patch: "@@ -1 +1 @@\n-x\n+y" }) as const),
+        ] as const satisfies readonly FakeFile[];
+        const listFiles = vi.fn(({ per_page, page }: ListFilesParams) =>
+          Promise.resolve({
+            data: (per_page === 100 ? original : shifted).slice(
+              (page - 1) * per_page,
+              page * per_page,
+            ),
+          } as const),
+        );
+        const octokit = { rest: { pulls: { listFiles } } } as const as unknown as Octokit;
+
+        const fileDiff = yield* getPrFileDiff(octokit, pr);
+
+        expect(fileDiff.missingPaths).toEqual(["b.ts"] as const);
+        expect(fileDiff.diff).not.toContain("0.ts");
+      }),
   );
 
   it.effect("一覧の件数の上限に達した場合はそれ以降が欠けている可能性を報告する", () =>

@@ -110,7 +110,7 @@ describe("getDiff", () => {
                     patch: "@@ -1 +1 @@\n-a\n+b",
                     changes: 2,
                   },
-                  { filename: "image.png", status: "added", changes: 0 },
+                  { filename: "huge.json", status: "added", changes: 100000 },
                 ],
               } as const),
             },
@@ -119,16 +119,16 @@ describe("getDiff", () => {
 
         const diff = yield* getDiff(octokit, githubContext);
 
-        expect(diff.text).toContain("diff --git a/image.png b/image.png");
+        expect(diff.text).toContain("diff --git a/huge.json b/huge.json");
         expect(diff.missing).toBe(
           (
             [
               "diff形式の差分を取得できなかったので、ファイルごとの差分から組み立てました。",
               "",
               "以下の1件のファイルは、GitHub APIが差分を返さなかったので含まれていません。",
-              "バイナリファイルか、差分が大きすぎるファイルです。",
+              "差分が大きすぎるファイルか、取得している間にPRが更新されて確かめられなかったファイルです。",
               "",
-              '- "image.png"',
+              '- "huge.json"',
               "",
               "diff形式で取得した時の失敗:",
               "UnknownError: An error occurred in Effect.tryPromise",
@@ -148,7 +148,12 @@ describe("getDiff", () => {
               listFiles: vi.fn().mockResolvedValue({
                 data: Array.from(
                   { length: 60 } as const,
-                  (_, i) => ({ filename: `image-${i}.png`, status: "added", changes: 0 }) as const,
+                  (_, i) =>
+                    ({
+                      filename: `generated-${i}.json`,
+                      status: "added",
+                      changes: 100000,
+                    }) as const,
                 ),
               } as const),
             },
@@ -158,8 +163,8 @@ describe("getDiff", () => {
         const diff = yield* getDiff(octokit, githubContext);
 
         expect(diff.missing).toContain("以下の60件のファイル");
-        expect(diff.missing).toContain('- "image-49.png"\n- 他10件');
-        expect(diff.missing).not.toContain("image-50.png");
+        expect(diff.missing).toContain('- "generated-49.json"\n- 他10件');
+        expect(diff.missing).not.toContain("generated-50.json");
       }).pipe(Effect.provide(noGitLayer)),
     );
 
