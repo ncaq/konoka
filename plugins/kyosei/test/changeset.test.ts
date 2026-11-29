@@ -168,6 +168,39 @@ describe("getDiff", () => {
       }).pipe(Effect.provide(noGitLayer)),
     );
 
+    it.effect("一覧の件数の上限に達した場合は後ろのファイルが欠けている可能性を説明する", () =>
+      Effect.gen(function* () {
+        // どのページも`patch`付きの100件で埋まっていて、一覧は3000件の上限まで続きます。
+        const listFiles = vi.fn(({ per_page, page }: { per_page: number; page: number }) =>
+          Promise.resolve({
+            data: Array.from(
+              { length: per_page } as const,
+              (_, i) =>
+                ({
+                  filename: `file-${(page - 1) * per_page + i}.txt`,
+                  status: "added",
+                  patch: "@@ -0,0 +1 @@\n+x",
+                  changes: 1,
+                }) as const,
+            ),
+          } as const),
+        );
+        const octokit = {
+          rest: { pulls: { get: vi.fn().mockRejectedValue(tooLargeDiffError), listFiles } },
+        } as const as unknown as Octokit;
+
+        const diff = yield* getDiff(octokit, githubContext);
+
+        expect(listFiles).toHaveBeenCalledTimes(30);
+        expect(diff.missing).toContain(
+          "GitHub APIが一覧を返すファイルの件数の上限に達したので、" +
+            "それより後ろのファイルは含まれていない可能性があります。",
+        );
+        // 差分を得られなかったファイルは無いので、ファイルの一覧は書きません。
+        expect(diff.missing).not.toContain("以下の");
+      }).pipe(Effect.provide(noGitLayer)),
+    );
+
     it.effect("欠けたファイルの名前は改行やバッククォートを含んでもエスケープして列挙する", () =>
       Effect.gen(function* () {
         // 説明はレビュー本文のコードブロックに入るので、名前でそこから抜け出せてはいけません。
