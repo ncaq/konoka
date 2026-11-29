@@ -159,7 +159,7 @@ interface RetryState {
 }
 
 /**
- * `candidates`のファイルを含むページを`pageSize`の大きさで取り直し、`patch`が付いたものを差し替えます。
+ * `candidates`のファイルを含むページを`pageSize`の大きさで取り直し、取り直した結果に差し替えます。
  * 取り直す間にPRが更新されて一覧がずれていることがあるので、ファイル名が一致するものだけを使います。
  */
 function retryCandidates(
@@ -181,11 +181,10 @@ function retryCandidates(
         ({ index, file }) =>
           state.candidates.has(index) && state.files[index]?.filename === file.filename,
       );
-    const replacements = new Map(
-      retried
-        .filter(({ file }) => file.patch != null)
-        .map(({ index, file }) => [index, file] as const),
-    );
+    // `patch`が付かなかったものも差し替えます。
+    // 最初の一覧では上限で`changes`も0に省かれているので、取り直した値の方が正しいためです。
+    // 候補に残ったものは、次の小さいページで再び差し替わります。
+    const replacements = new Map(retried.map(({ index, file }) => [index, file] as const));
     const retriedIndexes = new Set(retried.map(({ index }) => index));
     const tails = new Set(pages.flatMap(trimmedTail));
     return {
