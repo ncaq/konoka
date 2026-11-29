@@ -13,19 +13,10 @@ const target = {
 const baseSha = "abcdef1abcdef1abcdef1abcdef1abcdef1abcd";
 const headSha = "1234567123456712345671234567123456712345";
 
-interface FakeFile {
-  readonly additions: number;
-  readonly deletions: number;
-}
-
 function buildOctokit(overrides: {
   baseTreeSha?: string;
   headTreeSha?: string;
-  aheadBy?: number;
-  behindBy?: number;
-  files?: readonly FakeFile[];
   failGetCommit?: boolean;
-  failCompare?: boolean;
 }): Octokit {
   const treeBySha: Record<string, string | undefined> = {
     [baseSha]: overrides.baseTreeSha,
@@ -41,18 +32,8 @@ function buildOctokit(overrides: {
     }
     return Promise.resolve({ data: { tree: { sha } } });
   });
-  const compareCommits = vi.fn(() => {
-    if (overrides.failCompare === true) {
-      return Promise.reject(new Error("compareCommits failed"));
-    }
-    return Promise.resolve({
-      data: {
-        ahead_by: overrides.aheadBy ?? 0,
-        behind_by: overrides.behindBy ?? 0,
-        files: overrides.files ?? [],
-      },
-    });
-  });
+  // 比較APIの結果は判定に使わないので、呼ばれたら失敗させて気付けるようにします。
+  const compareCommits = vi.fn(() => Promise.reject(new Error("compareCommits must not be used")));
   return {
     rest: {
       git: { getCommit },
@@ -67,79 +48,53 @@ describe("getIncrementalChangeset", () => {
       const octokit = buildOctokit({
         baseTreeSha: "aaa0000000000000000000000000000000000000",
         headTreeSha: "aaa0000000000000000000000000000000000000",
-        aheadBy: 1,
-        behindBy: 1,
-        files: [{ additions: 5, deletions: 3 }],
       });
 
       const result = yield* getIncrementalChangeset(octokit, target, baseSha, headSha);
 
-      expect(result.status).toBe("tree-identical");
-      expect(result.baseTreeSha).toBe("aaa0000000000000000000000000000000000000");
-      expect(result.headTreeSha).toBe("aaa0000000000000000000000000000000000000");
+      expect(result).toEqual({
+        baseSha,
+        headSha,
+        baseTreeSha: "aaa0000000000000000000000000000000000000",
+        headTreeSha: "aaa0000000000000000000000000000000000000",
+        status: "tree-identical",
+      });
     }),
   );
 
-  it.effect("tree異なる + filesが空なら diff-empty", () =>
+  it.effect("tree SHAが異なれば diff-present", () =>
+    Effect.gen(function* () {
+      // 名前の変更や実行権限の変更やバイナリの差し替えのように変更行数が0の変更や、
+      // 前回のコミットより前の状態へ戻す変更も、ツリーが変わるので通常のレビューに倒します。
+      const octokit = buildOctokit({
+        baseTreeSha: "bbb1000000000000000000000000000000000000",
+        headTreeSha: "ccc2000000000000000000000000000000000000",
+      });
+
+      const result = yield* getIncrementalChangeset(octokit, target, baseSha, headSha);
+
+      expect(result).toEqual({
+        baseSha,
+        headSha,
+        baseTreeSha: "bbb1000000000000000000000000000000000000",
+        headTreeSha: "ccc2000000000000000000000000000000000000",
+        status: "diff-present",
+      });
+    }),
+  );
+
+  it.effect("比較APIを使わずに判定する", () =>
     Effect.gen(function* () {
       const octokit = buildOctokit({
         baseTreeSha: "bbb1000000000000000000000000000000000000",
         headTreeSha: "ccc2000000000000000000000000000000000000",
-        aheadBy: 1,
-        behindBy: 0,
-        files: [],
       });
 
-      const result = yield* getIncrementalChangeset(octokit, target, baseSha, headSha);
+      yield* getIncrementalChangeset(octokit, target, baseSha, headSha);
 
-      expect(result.status).toBe("diff-empty");
-      expect(result.changedFileCount).toBe(0);
-      expect(result.changedLineCount).toBe(0);
+      expect(octokit.rest.repos.compareCommits).not.toHaveBeenCalled();
+      expect(octokit.rest.git.getCommit).toHaveBeenCalledTimes(2);
     }),
-  );
-
-  it.effect("tree異なる + 全fileがadditions=0 deletions=0 なら diff-empty(リネームのみ等)", () =>
-    Effect.gen(function* () {
-      const octokit = buildOctokit({
-        baseTreeSha: "bbb1000000000000000000000000000000000000",
-        headTreeSha: "ccc2000000000000000000000000000000000000",
-        aheadBy: 1,
-        behindBy: 0,
-        files: [
-          { additions: 0, deletions: 0 },
-          { additions: 0, deletions: 0 },
-        ],
-      });
-
-      const result = yield* getIncrementalChangeset(octokit, target, baseSha, headSha);
-
-      expect(result.status).toBe("diff-empty");
-      expect(result.changedFileCount).toBe(2);
-      expect(result.changedLineCount).toBe(0);
-    }),
-  );
-
-  it.effect(
-    "tree異なる + 一部fileに実差分行があれば diff-present(コンフリクト解決を含むmerge等)",
-    () =>
-      Effect.gen(function* () {
-        const octokit = buildOctokit({
-          baseTreeSha: "bbb1000000000000000000000000000000000000",
-          headTreeSha: "ccc2000000000000000000000000000000000000",
-          aheadBy: 1,
-          behindBy: 0,
-          files: [
-            { additions: 0, deletions: 0 },
-            { additions: 3, deletions: 1 },
-          ],
-        });
-
-        const result = yield* getIncrementalChangeset(octokit, target, baseSha, headSha);
-
-        expect(result.status).toBe("diff-present");
-        expect(result.changedFileCount).toBe(2);
-        expect(result.changedLineCount).toBe(4);
-      }),
   );
 
   it.effect("getCommitが失敗したら lookup-failed", () =>
@@ -152,23 +107,7 @@ describe("getIncrementalChangeset", () => {
 
       const result = yield* getIncrementalChangeset(octokit, target, baseSha, headSha);
 
-      expect(result.status).toBe("lookup-failed");
-      expect(result.baseTreeSha).toBeUndefined();
-      expect(result.headTreeSha).toBeUndefined();
-    }),
-  );
-
-  it.effect("compareCommitsが失敗したら lookup-failed", () =>
-    Effect.gen(function* () {
-      const octokit = buildOctokit({
-        baseTreeSha: "bbb1000000000000000000000000000000000000",
-        headTreeSha: "ccc2000000000000000000000000000000000000",
-        failCompare: true,
-      });
-
-      const result = yield* getIncrementalChangeset(octokit, target, baseSha, headSha);
-
-      expect(result.status).toBe("lookup-failed");
+      expect(result).toEqual({ baseSha, headSha, status: "lookup-failed" });
     }),
   );
 });

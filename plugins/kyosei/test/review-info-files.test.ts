@@ -26,8 +26,6 @@ const incrementalChangeset = Schema.decodeUnknownSync(IncrementalChangesetSchema
   baseSha: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
   headSha: "feedfacefeedfacefeedfacefeedfacefeedface",
   status: "diff-present",
-  changedFileCount: 1,
-  changedLineCount: 1,
 });
 
 const completeCommitLog = {

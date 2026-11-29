@@ -1,5 +1,12 @@
 /**
  * 前回レビュー対象コミットから現headまでの「増分changeset」を判定するモジュール。
+ *
+ * レビューを省略してよいのは、前回レビューしたコミットとツリーが同一の場合だけです。
+ * GitHubの比較APIの結果からは判定しません。
+ * 比較APIが返すのは共通の祖先からの差分なので、前回のコミットより前の状態に戻すと差分が空になり、
+ * 返すファイルの件数にも上限があるので、変更されたファイルが全て載るとは限らないためです。
+ * 変更行数が0でも、名前の変更や実行権限の変更やバイナリの差し替えは挙動を変えます。
+ * ツリーのSHAはディレクトリの内容全体から決まるので、同一なら内容に違いが無いことを確かめられます。
  */
 
 import { Data, Effect, Result, Schema } from "effect";
@@ -16,14 +23,9 @@ class IncrementalChangesetLookupError extends Data.TaggedError("IncrementalChang
   }
 }
 
-const NonNegativeIntSchema = Schema.Number.pipe(
-  Schema.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
-);
-
 export const IncrementalChangesetStatusSchema = Schema.Literals([
   "tree-identical", // tree SHA同一。rebase no-edit / 署名し直し / force pushして同一など。
-  "diff-empty", // tree SHAは異なるが、`compareCommits`の`files`合算で`additions+deletions`が0。masterマージのみ等。
-  "diff-present", // 実コード変更あり。通常レビューに倒します。
+  "diff-present", // tree SHAが異なる。何らかの変更があるので通常レビューに倒します。
   "lookup-failed", // API取得に失敗。SHAがGCで消えた等。フェイルセーフで通常レビューに倒します。
 ]);
 
@@ -37,23 +39,8 @@ export const IncrementalChangesetSchema = Schema.Struct({
   headSha: ShaSchema,
   baseTreeSha: Schema.optionalKey(ShaSchema),
   headTreeSha: Schema.optionalKey(ShaSchema),
-  aheadBy: Schema.optionalKey(NonNegativeIntSchema),
-  behindBy: Schema.optionalKey(NonNegativeIntSchema),
-  changedFileCount: Schema.optionalKey(NonNegativeIntSchema),
-  changedLineCount: Schema.optionalKey(NonNegativeIntSchema),
   status: IncrementalChangesetStatusSchema,
 });
-
-interface CompareFile {
-  readonly additions?: number;
-  readonly deletions?: number;
-}
-
-interface CompareResult {
-  readonly aheadBy: number;
-  readonly behindBy: number;
-  readonly files: readonly CompareFile[];
-}
 
 function getCommitTreeSha(
   octokit: Octokit,
@@ -71,38 +58,6 @@ function getCommitTreeSha(
     },
     catch: (cause) => new IncrementalChangesetLookupError({ cause }),
   });
-}
-
-function compareCommits(
-  octokit: Octokit,
-  target: PrIdentifier,
-  baseSha: string,
-  headSha: string,
-): Effect.Effect<CompareResult, IncrementalChangesetLookupError> {
-  return Effect.tryPromise({
-    try: async () => {
-      const response = await octokit.rest.repos.compareCommits({
-        owner: target.owner,
-        repo: target.repo,
-        base: baseSha,
-        head: headSha,
-      });
-      return {
-        aheadBy: response.data.ahead_by,
-        behindBy: response.data.behind_by,
-        files:
-          response.data.files?.map<CompareFile>((file) => ({
-            additions: file.additions,
-            deletions: file.deletions,
-          })) ?? [],
-      };
-    },
-    catch: (cause) => new IncrementalChangesetLookupError({ cause }),
-  });
-}
-
-function sumLineChanges(files: readonly CompareFile[]): number {
-  return files.reduce((acc, file) => acc + (file.additions ?? 0) + (file.deletions ?? 0), 0);
 }
 
 function buildLookupFailed(
@@ -128,11 +83,7 @@ export function getIncrementalChangeset(
 ): Effect.Effect<typeof IncrementalChangesetSchema.Type, never> {
   return Effect.gen(function* () {
     const fetched = yield* Effect.all(
-      [
-        getCommitTreeSha(octokit, target, baseSha),
-        getCommitTreeSha(octokit, target, headSha),
-        compareCommits(octokit, target, baseSha, headSha),
-      ],
+      [getCommitTreeSha(octokit, target, baseSha), getCommitTreeSha(octokit, target, headSha)],
       { concurrency: "unbounded" },
     ).pipe(Effect.result);
 
@@ -143,39 +94,16 @@ export function getIncrementalChangeset(
       return buildLookupFailed(baseSha, headSha);
     }
 
-    const [baseTreeSha, headTreeSha, compare] = fetched.success;
-    const changedFileCount = compare.files.length;
-    const changedLineCount = sumLineChanges(compare.files);
-
-    if (baseTreeSha === headTreeSha) {
-      // 内部で組み立てた値なのでデコード失敗はプログラムの欠陥として扱い、`orDie`で欠陥に変換します。
-      return yield* Effect.orDie(
-        Schema.decodeUnknownEffect(IncrementalChangesetSchema)({
-          baseSha,
-          headSha,
-          baseTreeSha,
-          headTreeSha,
-          aheadBy: compare.aheadBy,
-          behindBy: compare.behindBy,
-          changedFileCount,
-          changedLineCount,
-          status: "tree-identical",
-        }),
-      );
-    }
-
-    const status: "diff-empty" | "diff-present" =
-      changedLineCount === 0 ? "diff-empty" : "diff-present";
+    const [baseTreeSha, headTreeSha] = fetched.success;
+    const status: "tree-identical" | "diff-present" =
+      baseTreeSha === headTreeSha ? "tree-identical" : "diff-present";
+    // 内部で組み立てた値なのでデコード失敗はプログラムの欠陥として扱い、`orDie`で欠陥に変換します。
     return yield* Effect.orDie(
       Schema.decodeUnknownEffect(IncrementalChangesetSchema)({
         baseSha,
         headSha,
         baseTreeSha,
         headTreeSha,
-        aheadBy: compare.aheadBy,
-        behindBy: compare.behindBy,
-        changedFileCount,
-        changedLineCount,
         status,
       }),
     );
