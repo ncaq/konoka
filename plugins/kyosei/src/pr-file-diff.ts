@@ -16,7 +16,10 @@
  * 上限で省かれたファイルを取り戻すため、
  * ページの中で最後に`patch`が付いたファイルより後ろにあるファイルだけを、
  * より小さいページで取り直します。
- * 1件ずつのページでも`patch`が付かないファイルは、差分を得られなかったものとして報告します。
+ * 1件ずつのページでも`patch`が付かず`changes`が1以上のファイルは、
+ * 差分が大きすぎて得られなかったものとして報告します。
+ * `changes`が0のファイルは内容の変更を伴わないものとして報告しません。
+ * 取り直す間にPRが更新されて確かめられなかったファイルも報告します。
  */
 
 import { Effect } from "effect";
@@ -28,7 +31,10 @@ import type { PrIdentifier } from "./context-type";
 export interface PrFileDiff {
   /** `git diff`と同じ形式に組み立てた差分です。 */
   readonly diff: string;
-  /** GitHub APIが差分を返さなかったファイルのパス。バイナリファイルや差分が大きすぎるファイルです。 */
+  /**
+   * GitHub APIが差分を返さなかったファイルのパス。
+   * 差分が大きすぎるファイルか、取得している間にPRが更新されて確かめられなかったファイルです。
+   */
   readonly missingPaths: readonly string[];
   /** 一覧の件数が上限に達していて、それ以降のファイルが欠けている可能性があるか。 */
   readonly mayBeTruncated: boolean;
@@ -145,6 +151,11 @@ interface RetryState {
   readonly files: readonly ListedFile[];
   /** まだ`patch`を取り直す必要があるファイルの、一覧の中の位置。 */
   readonly candidates: ReadonlySet<number>;
+  /**
+   * 取り直す間に一覧がずれて、上限で省かれたのかを確かめられなかったファイルの、一覧の中の位置。
+   * `changes`も0に省かれているかもしれないので、内容の変更を伴わないファイルとは扱いません。
+   */
+  readonly unconfirmed: ReadonlySet<number>;
 }
 
 /**
@@ -175,6 +186,7 @@ function retryCandidates(
         .filter(({ file }) => file.patch != null)
         .map(({ index, file }) => [index, file] as const),
     );
+    const retriedIndexes = new Set(retried.map(({ index }) => index));
     const tails = new Set(pages.flatMap(trimmedTail));
     return {
       files: state.files.map((file, index) => replacements.get(index) ?? file),
@@ -182,6 +194,9 @@ function retryCandidates(
         retried
           .filter(({ index, file }) => file.patch == null && tails.has(index))
           .map(({ index }) => index),
+      ),
+      unconfirmed: state.unconfirmed.union(
+        new Set(state.candidates.values().filter((index) => !retriedIndexes.has(index))),
       ),
     } as const satisfies RetryState;
   });
@@ -231,9 +246,15 @@ function renderFile(file: ListedFile): string {
   ).join("\n");
 }
 
-/** 差分が無くても欠けたことにはならない、内容の変更を伴わない名前の変更か。 */
-function isPureRename(file: ListedFile): boolean {
-  return file.status === "renamed" && file.changes === 0;
+/**
+ * 差分が欠けたファイルか。
+ * 1件ずつ取り直しても`patch`が無く`changes`が0のファイルは、
+ * バイナリ、空のファイル、パーミッションだけの変更、内容の変わらない名前の変更やコピーのような、
+ * 内容の変更を伴わないファイルです。
+ * diff形式でもhunkの無いヘッダになるだけなので、欠けたことにはしません。
+ */
+function isMissing(file: ListedFile, unconfirmed: boolean): boolean {
+  return file.patch == null && (file.changes > 0 || unconfirmed);
 }
 
 /**
@@ -246,21 +267,24 @@ export function getPrFileDiff(
 ): Effect.Effect<PrFileDiff, UnknownError> {
   return Effect.gen(function* () {
     const pages = yield* fetchPagesFrom(octokit, pr, 0);
-    const { files } = yield* Effect.reduce(
+    const { files, candidates, unconfirmed } = yield* Effect.reduce(
       retryPageSizes,
       (): RetryState => ({
         files: pages.flatMap((page) => page.files),
         candidates: new Set(pages.flatMap(trimmedTail)),
+        unconfirmed: new Set(),
       }),
       (state, pageSize) =>
         state.candidates.size === 0
           ? Effect.succeed(state)
           : retryCandidates(octokit, pr, state, pageSize),
     );
+    // 1件ずつ取り直した後は候補は残らないはずですが、残っていれば確かめられなかったものとして扱います。
+    const unverified = unconfirmed.union(candidates);
     return {
       diff: files.length === 0 ? "" : `${files.map(renderFile).join("\n")}\n`,
       missingPaths: files
-        .filter((file) => file.patch == null && !isPureRename(file))
+        .filter((file, index) => isMissing(file, unverified.has(index)))
         .map((file) => file.filename),
       mayBeTruncated: files.length >= maxListedFiles,
     } as const satisfies PrFileDiff;

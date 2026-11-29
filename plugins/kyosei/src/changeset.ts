@@ -91,7 +91,7 @@ function describeMissingPaths(missingPaths: readonly string[]): readonly string[
     (
       [
         `以下の${missingPaths.length}件のファイルは、GitHub APIが差分を返さなかったので含まれていません。`,
-        "バイナリファイルか、差分が大きすぎるファイルです。",
+        "差分が大きすぎるファイルか、取得している間にPRが更新されて確かめられなかったファイルです。",
         "",
         ...listed,
         ...(rest > 0 ? ([`- 他${rest}件`] as const) : ([] as const)),
