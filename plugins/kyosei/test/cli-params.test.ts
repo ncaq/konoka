@@ -81,7 +81,7 @@ describe("patchFlag", () => {
 
   it.effect("省略すると`Option.none`になる", () =>
     Effect.gen(function* () {
-      const input = yield* parseWith(params, ["json"]);
+      const input = yield* parseWith(params, ["json"] as const);
       expect(Option.isNone(input.patch)).toBe(true);
       expect(input.json).toBe("json");
     }),

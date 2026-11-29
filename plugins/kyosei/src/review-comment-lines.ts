@@ -149,7 +149,7 @@ export function rejectCommentsWithoutPatch(
 ): Effect.Effect<void, InlineCommentsWithoutPatch> {
   return comments.length === 0
     ? Effect.void
-    : Effect.fail(new InlineCommentsWithoutPatch({ totalComments: comments.length }));
+    : Effect.fail(new InlineCommentsWithoutPatch({ totalComments: comments.length } as const));
 }
 
 /** hunkヘッダから、sideごとのコメント可能な行範囲を求めます。 */

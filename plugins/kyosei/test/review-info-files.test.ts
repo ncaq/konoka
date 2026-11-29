@@ -33,23 +33,25 @@ const incrementalChangeset = Schema.decodeUnknownSync(IncrementalChangesetSchema
 const completeCommitLog = {
   log: "commit feedface\nAuthor: Test User\n",
   headCommitId: "feedfacefeedfacefeedfacefeedfacefeedface",
-};
+} as const;
 
-const completeReviewInfo: ReviewInfo = {
+const completeReviewInfo = {
   context: {
     output: "github",
     host: "github.com",
     pr: { owner: "test", repo: "repo", prNumber: 1 },
   },
-  diff: [
-    "diff --git a/file.ts b/file.ts",
-    "--- a/file.ts",
-    "+++ b/file.ts",
-    "@@ -1 +1,2 @@",
-    " const question = 6 * 9;",
-    "+const answer = 42;",
-    "",
-  ].join("\n"),
+  diff: (
+    [
+      "diff --git a/file.ts b/file.ts",
+      "--- a/file.ts",
+      "+++ b/file.ts",
+      "@@ -1 +1,2 @@",
+      " const question = 6 * 9;",
+      "+const answer = 42;",
+      "",
+    ] as const
+  ).join("\n"),
   commitLog: completeCommitLog,
   conversation: {
     title: "Test PR",
@@ -63,7 +65,7 @@ const completeReviewInfo: ReviewInfo = {
   previousReview,
   incrementalChangeset,
   failures: [],
-};
+} as const satisfies ReviewInfo;
 
 const localReviewInfo = {
   context: { output: "local", baseBranch: "master" },
@@ -73,7 +75,7 @@ const localReviewInfo = {
 } as const satisfies ReviewInfo;
 
 /** GitHub出力で差分とconversationの取得に失敗した状態のレビュー情報です。 */
-const partialReviewInfo: ReviewInfo = {
+const partialReviewInfo = {
   context: completeReviewInfo.context,
   commitLog: completeCommitLog,
   failures: [
@@ -85,7 +87,7 @@ const partialReviewInfo: ReviewInfo = {
     },
     { keys: ["conversation"], message: "Error: GraphQL request failed" },
   ],
-};
+} as const satisfies ReviewInfo;
 
 describe("writeReviewInfoFiles", () => {
   it.effect("`RUNNER_TEMP`を`XDG_RUNTIME_DIR`より優先する", () =>

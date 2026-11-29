@@ -31,10 +31,10 @@ const command = Command.make(
       const diffFiles = yield* Option.match(patch, {
         onSome: (patchPath) => fs.readFileString(patchPath).pipe(Effect.map(parseNumberedDiff)),
         onNone: () =>
-          rejectCommentsWithoutPatch(submission.comments ?? []).pipe(
-            Effect.as<readonly DiffFile[]>([]),
+          rejectCommentsWithoutPatch(submission.comments ?? ([] as const)).pipe(
+            Effect.as([] as const satisfies readonly DiffFile[]),
           ),
-      });
+      } as const);
       if (dryRun) {
         const params = yield* previewReview(submission, diffFiles);
         yield* Console.log(JSON.stringify({ dryRun: true, params }, null, 2));

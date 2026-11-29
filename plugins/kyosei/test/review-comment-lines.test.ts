@@ -208,14 +208,14 @@ describe("validateCommentLines", () => {
 });
 
 describe("rejectCommentsWithoutPatch", () => {
-  it.effect("インラインコメントが無ければ通る", () => rejectCommentsWithoutPatch([]));
+  it.effect("インラインコメントが無ければ通る", () => rejectCommentsWithoutPatch([] as const));
 
   it.effect("インラインコメントがあれば件数を含めて失敗する", () =>
     Effect.gen(function* () {
       const error = yield* rejectCommentsWithoutPatch([
-        comment({ path: "src/foo.ts", line: 30 }),
-        comment({ path: "src/foo.ts", line: 31 }),
-      ]).pipe(Effect.flip);
+        comment({ path: "src/foo.ts", line: 30 } as const),
+        comment({ path: "src/foo.ts", line: 31 } as const),
+      ] as const).pipe(Effect.flip);
 
       expect(error._tag).toBe("InlineCommentsWithoutPatch");
       expect(error.totalComments).toBe(2);

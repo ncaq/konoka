@@ -2,7 +2,7 @@ import { it } from "@effect/vitest";
 import { Cause, Data, Effect, Option, Schema } from "effect";
 import type { Octokit } from "octokit";
 import { beforeEach, describe, expect, vi } from "vitest";
-import { getCommitLog, getDiff } from "../src/changeset";
+import { getCommitLog, getDiff, PrDiffUnavailable } from "../src/changeset";
 import type { GitHubOutputContext, LocalOutputContext } from "../src/context-type";
 import { getConversation } from "../src/conversation";
 import { getIncrementalChangeset, IncrementalChangesetSchema } from "../src/incremental-changeset";
@@ -10,10 +10,14 @@ import { pickPreviousKyoseiReview, PreviousReviewSchema } from "../src/previous-
 import { getReviewInfo } from "../src/review-info";
 import { fakeChildProcessSpawner } from "./fake-command";
 
-vi.mock("../src/changeset", () => ({
-  getDiff: vi.fn(),
-  getCommitLog: vi.fn(),
-}));
+vi.mock("../src/changeset", async () => {
+  const actual = await vi.importActual<typeof import("../src/changeset")>("../src/changeset");
+  return {
+    ...actual,
+    getDiff: vi.fn(),
+    getCommitLog: vi.fn(),
+  } as const;
+});
 
 vi.mock("../src/conversation", () => ({
   getConversation: vi.fn(),
@@ -44,13 +48,13 @@ const mockedGetConversation = vi.mocked(getConversation);
 const mockedPickPrevious = vi.mocked(pickPreviousKyoseiReview);
 const mockedGetIncremental = vi.mocked(getIncrementalChangeset);
 
-const dummyOctokit = {} as Octokit;
-const dummyDiff = "diff";
-const dummyCommitLog = { log: "log" };
+const dummyOctokit = {} as const as unknown as Octokit;
+const dummyDiff = { text: "diff" } as const;
+const dummyCommitLog = { log: "log" } as const;
 const dummyCommitLogWithHead = {
   log: "log",
   headCommitId: "feedfacefeedfacefeedfacefeedfacefeedface",
-};
+} as const;
 const dummyConversation = {
   title: "PR",
   body: "",
@@ -59,7 +63,7 @@ const dummyConversation = {
   comments: [],
   reviews: [],
   reviewThreads: [],
-};
+} as const;
 
 const dummyPreviousReview = Schema.decodeUnknownSync(PreviousReviewSchema)({
   reviewId: "R1",
@@ -72,29 +76,29 @@ const dummyPreviousReview = Schema.decodeUnknownSync(PreviousReviewSchema)({
     kyoseiActionVersion: "unknown",
     claudeCodeVersion: "unknown",
     model: "claude-opus-4-7",
-    execution: "Claude Code CLI" as const,
+    execution: "Claude Code CLI",
   },
-});
+} as const);
 const dummyIncrementalChangeset = Schema.decodeUnknownSync(IncrementalChangesetSchema)({
   baseSha: "abcdef1abcdef1abcdef1abcdef1abcdef1abcd1",
   headSha: "feedfacefeedfacefeedfacefeedfacefeedface",
   baseTreeSha: "aaa0000000000000000000000000000000000000",
   headTreeSha: "aaa0000000000000000000000000000000000000",
   status: "tree-identical",
-});
+} as const);
 
-const githubContext: GitHubOutputContext = {
+const githubContext = {
   output: "github",
   host: "github.com",
   pr: { owner: "test", repo: "repo", prNumber: 1 },
-};
+} as const satisfies GitHubOutputContext;
 
-const localContextWithPr: LocalOutputContext = {
+const localContextWithPr = {
   output: "local",
   pr: { owner: "test", repo: "repo", prNumber: 1 },
   baseBranch: "master",
   remoteName: "origin",
-};
+} as const satisfies LocalOutputContext;
 
 /** octokitの`HttpError`を模したエラーです。 */
 class FakeHttpError extends Error {
@@ -122,6 +126,14 @@ const tooLargeDiffMessage =
   "Sorry, the diff exceeded the maximum number of files (300). " +
   "Consider using 'List pull requests files' API or locally cloning the repository instead.";
 
+/** diff形式でもファイルごとのpatchからも差分を取れなかった失敗です。 */
+function diffUnavailable(fileDiffMessage: string): PrDiffUnavailable {
+  return new PrDiffUnavailable({
+    diffFormatError: tryPromiseFailure(tooLargeDiffMessage),
+    fileDiffError: tryPromiseFailure(fileDiffMessage),
+  } as const);
+}
+
 const noCommandLayer = fakeChildProcessSpawner(() =>
   Effect.die(new Error("ChildProcessSpawner should not be invoked")),
 );
@@ -142,10 +154,10 @@ describe("getReviewInfo", () => {
         const reviewInfo = yield* getReviewInfo(dummyOctokit, localContextWithPr);
 
         expect(reviewInfo.context).toBe(localContextWithPr);
-        expect(reviewInfo.diff).toBe(dummyDiff);
+        expect(reviewInfo.diff).toBe(dummyDiff.text);
         expect(reviewInfo.commitLog).toBe(dummyCommitLog);
         expect(reviewInfo.conversation).toBe(dummyConversation);
-        expect(reviewInfo.failures).toEqual([]);
+        expect(reviewInfo.failures).toEqual([] as const);
         expect(mockedGetDiff).toHaveBeenCalledWith(dummyOctokit, localContextWithPr);
         expect(mockedGetCommitLog).toHaveBeenCalledWith(dummyOctokit, localContextWithPr);
         expect(mockedGetConversation).toHaveBeenCalledWith(dummyOctokit, localContextWithPr.pr);
@@ -155,19 +167,19 @@ describe("getReviewInfo", () => {
     it.effect("PRが特定できていない場合はconversationを取得せず含まない", () =>
       Effect.gen(function* () {
         const context = {
-          output: "local" as const,
+          output: "local",
           baseBranch: "master",
-        };
+        } as const satisfies LocalOutputContext;
 
         const reviewInfo = yield* getReviewInfo(dummyOctokit, context);
 
         expect(reviewInfo.context).toBe(context);
-        expect(reviewInfo.diff).toBe(dummyDiff);
+        expect(reviewInfo.diff).toBe(dummyDiff.text);
         expect(reviewInfo.commitLog).toBe(dummyCommitLog);
         expect(reviewInfo).not.toHaveProperty("conversation");
         expect(reviewInfo).not.toHaveProperty("previousReview");
         expect(reviewInfo).not.toHaveProperty("incrementalChangeset");
-        expect(reviewInfo.failures).toEqual([]);
+        expect(reviewInfo.failures).toEqual([] as const);
         expect(mockedGetConversation).not.toHaveBeenCalled();
         expect(mockedGetIncremental).not.toHaveBeenCalled();
       }),
@@ -225,7 +237,7 @@ describe("getReviewInfo", () => {
 
     it.effect("差分の取得に失敗しても残りの情報を返し、失敗の原因を含めて記録する", () =>
       Effect.gen(function* () {
-        mockedGetDiff.mockReturnValue(Effect.fail(tryPromiseFailure(tooLargeDiffMessage)));
+        mockedGetDiff.mockReturnValue(Effect.fail(diffUnavailable("Server Error")));
         mockedGetCommitLog.mockReturnValue(Effect.succeed(dummyCommitLogWithHead));
         mockedPickPrevious.mockReturnValue(Option.some(dummyPreviousReview));
 
@@ -239,12 +251,43 @@ describe("getReviewInfo", () => {
         expect(reviewInfo.failures).toEqual([
           {
             keys: ["patch"],
-            message: [
-              "UnknownError: An error occurred in Effect.tryPromise",
-              `Caused by: HttpError: ${tooLargeDiffMessage}`,
-            ].join("\n"),
+            message: (
+              [
+                "PrDiffUnavailable: " +
+                  "failed to get the PR diff both in diff format and from per-file patches",
+                "diff format: UnknownError: An error occurred in Effect.tryPromise",
+                `Caused by: HttpError: ${tooLargeDiffMessage}`,
+                "per-file patches: UnknownError: An error occurred in Effect.tryPromise",
+                "Caused by: HttpError: Server Error",
+              ] as const
+            ).join("\n"),
           },
-        ]);
+        ] as const);
+      }),
+    );
+
+    it.effect("差分の一部が欠けている場合は差分を返した上で欠けた内容を記録する", () =>
+      Effect.gen(function* () {
+        const missing =
+          "以下の1件のファイルは、GitHub APIが差分を返さなかったので含まれていません。";
+        mockedGetDiff.mockReturnValue(Effect.succeed({ text: "partial diff", missing } as const));
+        mockedGetCommitLog.mockReturnValue(Effect.fail(tryPromiseFailure("Server Error")));
+
+        const reviewInfo = yield* getReviewInfo(dummyOctokit, githubContext);
+
+        expect(reviewInfo.diff).toBe("partial diff");
+        expect(reviewInfo.failures).toEqual([
+          { keys: ["patch"], message: missing },
+          {
+            keys: ["commits", "changesetMetadata"],
+            message: (
+              [
+                "UnknownError: An error occurred in Effect.tryPromise",
+                "Caused by: HttpError: Server Error",
+              ] as const
+            ).join("\n"),
+          },
+        ] as const);
       }),
     );
 
@@ -255,7 +298,7 @@ describe("getReviewInfo", () => {
 
         const reviewInfo = yield* getReviewInfo(dummyOctokit, githubContext);
 
-        expect(reviewInfo.diff).toBe(dummyDiff);
+        expect(reviewInfo.diff).toBe(dummyDiff.text);
         expect(reviewInfo).not.toHaveProperty("commitLog");
         expect(reviewInfo.conversation).toBe(dummyConversation);
         // headCommitIdが無いので増分の判定はできません。
@@ -264,7 +307,7 @@ describe("getReviewInfo", () => {
         expect(mockedGetIncremental).not.toHaveBeenCalled();
         expect(reviewInfo.failures.map((failure) => failure.keys)).toEqual([
           ["commits", "changesetMetadata"],
-        ]);
+        ] as const);
         expect(reviewInfo.failures[0]?.message).toContain("Server Error");
       }),
     );
@@ -275,9 +318,9 @@ describe("getReviewInfo", () => {
 
         const reviewInfo = yield* getReviewInfo(dummyOctokit, localContextWithPr);
 
-        expect(reviewInfo.diff).toBe(dummyDiff);
+        expect(reviewInfo.diff).toBe(dummyDiff.text);
         expect(reviewInfo).not.toHaveProperty("commitLog");
-        expect(reviewInfo.failures.map((failure) => failure.keys)).toEqual([["commits"]]);
+        expect(reviewInfo.failures.map((failure) => failure.keys)).toEqual([["commits"]] as const);
         expect(reviewInfo.failures[0]?.message).toContain("git log failed");
       }),
     );
@@ -287,13 +330,15 @@ describe("getReviewInfo", () => {
         mockedGetCommitLog.mockReturnValue(Effect.succeed(dummyCommitLogWithHead));
         mockedGetConversation.mockReturnValue(
           Effect.fail(
-            new FakeConversationError({ detail: "GraphQL response missing connection: reviews" }),
+            new FakeConversationError({
+              detail: "GraphQL response missing connection: reviews",
+            } as const),
           ),
         );
 
         const reviewInfo = yield* getReviewInfo(dummyOctokit, githubContext);
 
-        expect(reviewInfo.diff).toBe(dummyDiff);
+        expect(reviewInfo.diff).toBe(dummyDiff.text);
         expect(reviewInfo.commitLog).toBe(dummyCommitLogWithHead);
         expect(reviewInfo).not.toHaveProperty("conversation");
         expect(reviewInfo).not.toHaveProperty("previousReview");
@@ -305,16 +350,16 @@ describe("getReviewInfo", () => {
             keys: ["conversation"],
             message: "FakeConversationError: GraphQL response missing connection: reviews",
           },
-        ]);
+        ] as const);
       }),
     );
 
     it.effect("全ての取得に失敗してもcontextと失敗の一覧を返す", () =>
       Effect.gen(function* () {
-        mockedGetDiff.mockReturnValue(Effect.fail(tryPromiseFailure("diff failed")));
+        mockedGetDiff.mockReturnValue(Effect.fail(diffUnavailable("diff failed")));
         mockedGetCommitLog.mockReturnValue(Effect.fail(tryPromiseFailure("commits failed")));
         mockedGetConversation.mockReturnValue(
-          Effect.fail(new FakeConversationError({ detail: "conversation failed" })),
+          Effect.fail(new FakeConversationError({ detail: "conversation failed" } as const)),
         );
 
         const reviewInfo = yield* getReviewInfo(dummyOctokit, githubContext);
@@ -324,7 +369,7 @@ describe("getReviewInfo", () => {
           ["patch"],
           ["commits", "changesetMetadata"],
           ["conversation"],
-        ]);
+        ] as const);
       }),
     );
   });

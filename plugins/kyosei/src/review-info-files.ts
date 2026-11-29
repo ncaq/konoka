@@ -41,6 +41,7 @@ const AbsolutePathSchema = Schema.NonEmptyString.pipe(
 /**
  * get-review-infoが標準出力へ書き出すパスJSON。
  * 取得に失敗した情報のキーは省かれ、`failures`に何が取れなかったのかと失敗の内容が入ります。
+ * 差分は一部が欠けていても`patch`に書き出し、欠けた内容を`failures`に入れます。
  * 失敗が無い場合は`failures`自体を省きます。
  */
 export const ReviewInfoFilePathsSchema = Schema.Struct({
@@ -52,7 +53,7 @@ export const ReviewInfoFilePathsSchema = Schema.Struct({
   previousReview: Schema.optionalKey(AbsolutePathSchema),
   incrementalChangeset: Schema.optionalKey(AbsolutePathSchema),
   failures: Schema.optionalKey(Schema.NonEmptyArray(ReviewInfoFailureSchema)),
-});
+} as const);
 
 export type ReviewInfoFilePaths = typeof ReviewInfoFilePathsSchema.Type;
 
@@ -163,7 +164,7 @@ export function writeReviewInfoFiles(
         commitLogValue == null ? Effect.void : fs.writeFileString(commits, commitLogValue.log),
         headCommitId == null
           ? Effect.void
-          : encodeJson(ChangesetMetadataSchema, { headCommitId }).pipe(
+          : encodeJson(ChangesetMetadataSchema, { headCommitId } as const).pipe(
               Effect.flatMap((encoded) => fs.writeFileString(changesetMetadata, encoded)),
             ),
         conversationValue == null
@@ -181,8 +182,8 @@ export function writeReviewInfoFiles(
           : encodeJson(IncrementalChangesetSchema, incrementalChangesetValue).pipe(
               Effect.flatMap((encoded) => fs.writeFileString(incrementalChangesetPath, encoded)),
             ),
-      ],
-      { concurrency: "unbounded" },
+      ] as const,
+      { concurrency: "unbounded" } as const,
     );
 
     return yield* Schema.decodeUnknownEffect(ReviewInfoFilePathsSchema)({
@@ -196,6 +197,6 @@ export function writeReviewInfoFiles(
         ? {}
         : { incrementalChangeset: incrementalChangesetPath }),
       ...(reviewInfo.failures.length === 0 ? {} : { failures: reviewInfo.failures }),
-    });
+    } as const);
   });
 }

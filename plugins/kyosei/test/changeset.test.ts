@@ -1,20 +1,35 @@
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import type { Octokit } from "octokit";
-import { describe, expect, vi } from "vitest";
+import { describe, expect, type Mock, vi } from "vitest";
 import { getCommitLog, getDiff } from "../src/changeset";
 import type { GitHubOutputContext, LocalOutputContext } from "../src/context-type";
-import { fakeChildProcessSpawner } from "./fake-command";
+import { type CommandHandler, fakeChildProcessSpawner } from "./fake-command";
 
 const noGitLayer = fakeChildProcessSpawner(() =>
   Effect.die(new Error("git should not be invoked in GitHub mode")),
 );
 
-const githubContext: GitHubOutputContext = {
+/** octokitの`HttpError`を模したエラーです。 */
+class FakeHttpError extends Error {
+  override readonly name = "HttpError";
+}
+
+const tooLargeDiffError = new FakeHttpError(
+  "Sorry, the diff exceeded the maximum number of files (300). " +
+    "Consider using 'List pull requests files' API or locally cloning the repository instead.",
+);
+
+const githubContext = {
   output: "github",
   host: "github.com",
   pr: { owner: "test-owner", repo: "test-repo", prNumber: 42 },
-};
+} as const satisfies GitHubOutputContext;
+
+/** 呼び出しを記録しながら、どのコマンドにも`stdout`を返すハンドラです。 */
+function recordingHandler(stdout: string): Mock<CommandHandler> {
+  return vi.fn<CommandHandler>(() => Effect.succeed(stdout));
+}
 
 describe("getDiff", () => {
   describe("GitHub出力モード", () => {
@@ -23,35 +38,155 @@ describe("getDiff", () => {
         const octokit = {
           rest: {
             pulls: {
-              get: vi.fn().mockResolvedValue({ data: "diff content here" }),
+              get: vi.fn().mockResolvedValue({ data: "diff content here" } as const),
+              listFiles: vi.fn(),
             },
           },
-        } as unknown as Octokit;
+        } as const as unknown as Octokit;
 
         const diff = yield* getDiff(octokit, githubContext);
 
-        expect(diff).toBe("diff content here");
+        expect(diff).toEqual({ text: "diff content here" } as const);
         expect(octokit.rest.pulls.get).toHaveBeenCalledWith({
           owner: "test-owner",
           repo: "test-repo",
           pull_number: 42,
           mediaType: { format: "diff" },
-        });
+        } as const);
+        expect(octokit.rest.pulls.listFiles).not.toHaveBeenCalled();
       }).pipe(Effect.provide(noGitLayer)),
     );
 
-    it.effect("diffレスポンスが文字列でない場合は失敗する", () =>
+    it.effect("diff形式で取得できなければファイルごとのpatchから組み立てる", () =>
       Effect.gen(function* () {
         const octokit = {
           rest: {
             pulls: {
-              get: vi.fn().mockResolvedValue({ data: { not: "a string" } }),
+              get: vi.fn().mockRejectedValue(tooLargeDiffError),
+              listFiles: vi.fn().mockResolvedValue({
+                data: [
+                  {
+                    filename: "a.ts",
+                    status: "modified",
+                    patch: "@@ -1 +1 @@\n-a\n+b",
+                    changes: 2,
+                  },
+                ],
+              } as const),
             },
           },
-        } as unknown as Octokit;
+        } as const as unknown as Octokit;
+
+        const diff = yield* getDiff(octokit, githubContext);
+
+        // 欠けたファイルが無ければ、組み立てたことは欠けた内容として扱いません。
+        expect(diff).toEqual({
+          text: (
+            [
+              "diff --git a/a.ts b/a.ts",
+              "--- a/a.ts",
+              "+++ b/a.ts",
+              "@@ -1 +1 @@",
+              "-a",
+              "+b",
+              "",
+            ] as const
+          ).join("\n"),
+        } as const);
+      }).pipe(Effect.provide(noGitLayer)),
+    );
+
+    it.effect("組み立てた差分に欠けたファイルがあれば欠けた内容とdiff形式の失敗を説明する", () =>
+      Effect.gen(function* () {
+        const octokit = {
+          rest: {
+            pulls: {
+              get: vi.fn().mockRejectedValue(tooLargeDiffError),
+              listFiles: vi.fn().mockResolvedValue({
+                data: [
+                  {
+                    filename: "a.ts",
+                    status: "modified",
+                    patch: "@@ -1 +1 @@\n-a\n+b",
+                    changes: 2,
+                  },
+                  { filename: "image.png", status: "added", changes: 0 },
+                ],
+              } as const),
+            },
+          },
+        } as const as unknown as Octokit;
+
+        const diff = yield* getDiff(octokit, githubContext);
+
+        expect(diff.text).toContain("diff --git a/image.png b/image.png");
+        expect(diff.missing).toBe(
+          (
+            [
+              "diff形式の差分を取得できなかったので、ファイルごとの差分から組み立てました。",
+              "",
+              "以下の1件のファイルは、GitHub APIが差分を返さなかったので含まれていません。",
+              "バイナリファイルか、差分が大きすぎるファイルです。",
+              "",
+              "- image.png",
+              "",
+              "diff形式で取得した時の失敗:",
+              "UnknownError: An error occurred in Effect.tryPromise",
+              `Caused by: HttpError: ${tooLargeDiffError.message}`,
+            ] as const
+          ).join("\n"),
+        );
+      }).pipe(Effect.provide(noGitLayer)),
+    );
+
+    it.effect("欠けたファイルが多い場合は説明に列挙する件数を絞る", () =>
+      Effect.gen(function* () {
+        const octokit = {
+          rest: {
+            pulls: {
+              get: vi.fn().mockRejectedValue(tooLargeDiffError),
+              listFiles: vi.fn().mockResolvedValue({
+                data: Array.from(
+                  { length: 60 } as const,
+                  (_, i) => ({ filename: `image-${i}.png`, status: "added", changes: 0 }) as const,
+                ),
+              } as const),
+            },
+          },
+        } as const as unknown as Octokit;
+
+        const diff = yield* getDiff(octokit, githubContext);
+
+        expect(diff.missing).toContain("以下の60件のファイル");
+        expect(diff.missing).toContain("- image-49.png\n- 他10件");
+        expect(diff.missing).not.toContain("image-50.png");
+      }).pipe(Effect.provide(noGitLayer)),
+    );
+
+    it.effect("ファイルごとのpatchからも取得できなければ両方の失敗を含めて失敗する", () =>
+      Effect.gen(function* () {
+        const octokit = {
+          rest: {
+            pulls: {
+              get: vi.fn().mockResolvedValue({ data: { not: "a string" } } as const),
+              listFiles: vi.fn().mockRejectedValue(new FakeHttpError("Server Error")),
+            },
+          },
+        } as const as unknown as Octokit;
 
         const error = yield* Effect.flip(getDiff(octokit, githubContext));
-        expect(error.message).toContain("unexpected response type for diff");
+
+        expect(error._tag).toBe("PrDiffUnavailable");
+        expect(error.message).toBe(
+          (
+            [
+              "failed to get the PR diff both in diff format and from per-file patches",
+              "diff format: UnexpectedDiffResponseType: unexpected response type for diff",
+              "per-file patches: UnknownError: An error occurred in Effect.tryPromise",
+              "Caused by: HttpError: Server Error",
+            ] as const
+          ).join("\n"),
+        );
       }).pipe(Effect.provide(noGitLayer)),
     );
   });
@@ -59,43 +194,39 @@ describe("getDiff", () => {
   describe("ローカル出力モード", () => {
     it.effect("remoteNameがある場合はremoteName/baseBranch...HEADでdiffを取得する", () =>
       Effect.gen(function* () {
-        const context: LocalOutputContext = {
+        const context = {
           output: "local",
           baseBranch: "master",
           remoteName: "origin",
-        };
-        const calls: { command: string; args: readonly string[] }[] = [];
-        const layer = fakeChildProcessSpawner((command, args) => {
-          calls.push({ command, args });
-          return Effect.succeed("local diff");
-        });
+        } as const satisfies LocalOutputContext;
+        const handler = recordingHandler("local diff");
 
-        const diff = yield* getDiff({} as Octokit, context).pipe(Effect.provide(layer));
+        const diff = yield* getDiff({} as const as unknown as Octokit, context).pipe(
+          Effect.provide(fakeChildProcessSpawner(handler)),
+        );
 
-        expect(diff).toBe("local diff");
-        expect(calls).toEqual([
-          { command: "git", args: ["diff", "--end-of-options", "origin/master...HEAD"] },
-        ]);
+        expect(diff).toEqual({ text: "local diff" } as const);
+        expect(handler.mock.calls).toEqual([
+          ["git", ["diff", "--end-of-options", "origin/master...HEAD"]],
+        ] as const);
       }),
     );
 
     it.effect("remoteNameがない場合はbaseBranch...HEADでdiffを取得する", () =>
       Effect.gen(function* () {
-        const context: LocalOutputContext = {
+        const context = {
           output: "local",
           baseBranch: "master",
-        };
-        const calls: { command: string; args: readonly string[] }[] = [];
-        const layer = fakeChildProcessSpawner((command, args) => {
-          calls.push({ command, args });
-          return Effect.succeed("");
-        });
+        } as const satisfies LocalOutputContext;
+        const handler = recordingHandler("");
 
-        yield* getDiff({} as Octokit, context).pipe(Effect.provide(layer));
+        yield* getDiff({} as const as unknown as Octokit, context).pipe(
+          Effect.provide(fakeChildProcessSpawner(handler)),
+        );
 
-        expect(calls).toEqual([
-          { command: "git", args: ["diff", "--end-of-options", "master...HEAD"] },
-        ]);
+        expect(handler.mock.calls).toEqual([
+          ["git", ["diff", "--end-of-options", "master...HEAD"]],
+        ] as const);
       }),
     );
   });
@@ -126,8 +257,8 @@ describe("getCommitLog", () => {
                 message: "second commit message",
               },
             },
-          ]),
-        } as unknown as Octokit;
+          ] as const),
+        } as const as unknown as Octokit;
 
         const commitLog = yield* getCommitLog(octokit, githubContext);
 
@@ -141,7 +272,7 @@ describe("getCommitLog", () => {
           repo: "test-repo",
           pull_number: 42,
           per_page: 100,
-        });
+        } as const);
       }).pipe(Effect.provide(noGitLayer)),
     );
 
@@ -153,12 +284,12 @@ describe("getCommitLog", () => {
               listCommits: vi.fn(),
             },
           },
-          paginate: vi.fn().mockResolvedValue([]),
-        } as unknown as Octokit;
+          paginate: vi.fn().mockResolvedValue([] as const),
+        } as const as unknown as Octokit;
 
         const commitLog = yield* getCommitLog(octokit, githubContext);
 
-        expect(commitLog).toEqual({ log: "" });
+        expect(commitLog).toEqual({ log: "" } as const);
       }).pipe(Effect.provide(noGitLayer)),
     );
   });
@@ -166,43 +297,39 @@ describe("getCommitLog", () => {
   describe("ローカル出力モード", () => {
     it.effect("remoteNameがある場合はremoteName/baseBranch...HEADでlogを取得する", () =>
       Effect.gen(function* () {
-        const context: LocalOutputContext = {
+        const context = {
           output: "local",
           baseBranch: "master",
           remoteName: "origin",
-        };
-        const calls: { command: string; args: readonly string[] }[] = [];
-        const layer = fakeChildProcessSpawner((command, args) => {
-          calls.push({ command, args });
-          return Effect.succeed("local log");
-        });
+        } as const satisfies LocalOutputContext;
+        const handler = recordingHandler("local log");
 
-        const commitLog = yield* getCommitLog({} as Octokit, context).pipe(Effect.provide(layer));
+        const commitLog = yield* getCommitLog({} as const as unknown as Octokit, context).pipe(
+          Effect.provide(fakeChildProcessSpawner(handler)),
+        );
 
-        expect(commitLog).toEqual({ log: "local log" });
-        expect(calls).toEqual([
-          { command: "git", args: ["log", "--end-of-options", "origin/master...HEAD"] },
-        ]);
+        expect(commitLog).toEqual({ log: "local log" } as const);
+        expect(handler.mock.calls).toEqual([
+          ["git", ["log", "--end-of-options", "origin/master...HEAD"]],
+        ] as const);
       }),
     );
 
     it.effect("remoteNameがない場合はbaseBranch...HEADでlogを取得する", () =>
       Effect.gen(function* () {
-        const context: LocalOutputContext = {
+        const context = {
           output: "local",
           baseBranch: "master",
-        };
-        const calls: { command: string; args: readonly string[] }[] = [];
-        const layer = fakeChildProcessSpawner((command, args) => {
-          calls.push({ command, args });
-          return Effect.succeed("");
-        });
+        } as const satisfies LocalOutputContext;
+        const handler = recordingHandler("");
 
-        yield* getCommitLog({} as Octokit, context).pipe(Effect.provide(layer));
+        yield* getCommitLog({} as const as unknown as Octokit, context).pipe(
+          Effect.provide(fakeChildProcessSpawner(handler)),
+        );
 
-        expect(calls).toEqual([
-          { command: "git", args: ["log", "--end-of-options", "master...HEAD"] },
-        ]);
+        expect(handler.mock.calls).toEqual([
+          ["git", ["log", "--end-of-options", "master...HEAD"]],
+        ] as const);
       }),
     );
   });
