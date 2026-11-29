@@ -51,13 +51,15 @@ node ${CLAUDE_PLUGIN_ROOT}/dist/bin/get-review-info.js $ARGUMENTS
   hunkの中の各行の先頭に、そのファイル自体の行番号が付いています。
 - `commits`: コミットログです。
 - `changesetMetadata`: `headCommitId`を持ちます。GitHub出力のときだけ存在します。
+  `patch`の差分を取得したのと同じコミットで、レビューの投稿先です。
 - `conversation`: PRのタイトルと本文、PR全体へのコメント(`comments`)、
   レビュー(`reviews`)、インラインのレビュースレッド(`reviewThreads`)です。
   PRが特定できたときだけ存在します。
 - `previousReview`: このスキルが前回投稿したレビューです。
+  今回と同じアカウントで投稿したレビューだけが対象です。
   `event`が前回の判定、`metadata.commit`が前回レビューしたコミットです。
 - `incrementalChangeset`: 前回レビューしたコミットから現在までに、
-  実質的な変更があったかを`status`で表します。
+  内容の変更があったかを`status`で表します。
 - `failures`: 取得に失敗した情報の一覧です。ファイルではなくパスJSONに直接入っています。
   各要素の`keys`は失敗の影響を受けたキー、`message`は失敗の内容です。
   `keys`に挙がったキーは、パスJSONに無ければ取得できておらず、あれば一部が欠けています。
@@ -116,15 +118,14 @@ GitHub出力では、`failures`の各要素を後述の`internalErrors`に1件�
 
 # 変更がない場合の簡易レビュー
 
-`incrementalChangeset`の`status`が`"tree-identical"`か`"diff-empty"`の場合は、
-前回のレビュー以降にコードの実質的な変更がありません。
-`"tree-identical"`はrebaseなどでツリーの内容が前回と同一であること、
-`"diff-empty"`はコードの変更を伴わないマージだけが増えたことを表します。
+`incrementalChangeset`の`status`が`"tree-identical"`の場合は、
+コミットは変わっていても、ツリーの内容が前回レビューしたコミットと同一です。
+コミットメッセージだけの修正や、内容の変わらないrebaseなどが当たります。
 
 この場合はレビュースキルを起動せず、前回の判定を引き継ぐレビューを投稿してください。
 同じ内容を繰り返しレビューして使用量を消費しないための分岐です。
 
-- `body`: 前回レビューしたコミット以降に実質的な変更がないことと、
+- `body`: 前回レビューしたコミットから内容が変わっていないことと、
   前回の判定を維持することを1〜2文で書きます。
 - `comments`: 空配列にします。
 - `event`: `previousReview`の`event`が`APPROVED`なら`"APPROVE"`、

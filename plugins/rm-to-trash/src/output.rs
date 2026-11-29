@@ -2,11 +2,14 @@ use crate::serialize::{ToolInput, mk_hook_output};
 use std::io::{self, Write};
 
 /// 書き換わったコマンドを標準出力にJSONで出力する。
+///
+/// `auto_approve`が`true`の場合だけ、書き換えた後のコマンドを確認なしで承認させる。
 pub fn output_tool_input(
     tool_input: ToolInput,
     original: &str,
+    auto_approve: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    write_tool_input(io::stdout().lock(), tool_input, original)
+    write_tool_input(io::stdout().lock(), tool_input, original, auto_approve)
 }
 
 /// 任意の`Write`にJSONを書き込む。
@@ -14,8 +17,9 @@ fn write_tool_input<W: Write>(
     mut writer: W,
     tool_input: ToolInput,
     original: &str,
+    auto_approve: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let output = mk_hook_output(tool_input, original);
+    let output = mk_hook_output(tool_input, original, auto_approve);
     let json = serde_json::to_string(&output)?;
     writeln!(writer, "{json}")?;
     Ok(())
@@ -26,9 +30,10 @@ mod tests {
     use super::*;
     use serde_json::Value;
 
-    fn capture(tool_input: ToolInput, original: &str) -> String {
+    fn capture(tool_input: ToolInput, original: &str, auto_approve: bool) -> String {
         let mut buf = Vec::new();
-        write_tool_input(&mut buf, tool_input, original).expect("write should succeed");
+        write_tool_input(&mut buf, tool_input, original, auto_approve)
+            .expect("write should succeed");
         String::from_utf8(buf).expect("output should be utf-8")
     }
 
@@ -38,7 +43,7 @@ mod tests {
             command: "trash foo".to_string(),
             extra: serde_json::Map::new(),
         };
-        let output = capture(tool_input, "rm foo");
+        let output = capture(tool_input, "rm foo", true);
         assert!(output.ends_with('\n'), "output should end with newline");
         let trimmed = output.trim_end_matches('\n');
         assert!(!trimmed.contains('\n'), "JSON body should be a single line",);
@@ -50,12 +55,26 @@ mod tests {
             command: "trash foo".to_string(),
             extra: serde_json::Map::new(),
         };
-        let output = capture(tool_input, "rm foo");
+        let output = capture(tool_input, "rm foo", true);
         let value: Value = serde_json::from_str(output.trim_end()).expect("valid JSON");
         let specific = &value["hookSpecificOutput"];
         assert_eq!(specific["hookEventName"], "PreToolUse");
         assert_eq!(specific["permissionDecision"], "allow");
         assert_eq!(specific["updatedInput"]["command"], "trash foo");
+    }
+
+    #[test]
+    fn writes_without_permission_decision_when_not_auto_approved() {
+        let tool_input = ToolInput {
+            command: "cd foo && trash bar".to_string(),
+            extra: serde_json::Map::new(),
+        };
+        let output = capture(tool_input, "cd foo && rm bar", false);
+        let value: Value = serde_json::from_str(output.trim_end()).expect("valid JSON");
+        let specific = &value["hookSpecificOutput"];
+        assert_eq!(specific["hookEventName"], "PreToolUse");
+        assert!(specific.get("permissionDecision").is_none());
+        assert_eq!(specific["updatedInput"]["command"], "cd foo && trash bar");
     }
 
     #[test]
@@ -73,7 +92,7 @@ mod tests {
             command: "trash foo".to_string(),
             extra: serde_json::Map::new(),
         };
-        let result = write_tool_input(FailingWriter, tool_input, "rm foo");
+        let result = write_tool_input(FailingWriter, tool_input, "rm foo", true);
         assert!(result.is_err());
     }
 }
