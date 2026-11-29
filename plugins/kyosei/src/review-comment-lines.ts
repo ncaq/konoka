@@ -122,6 +122,36 @@ export class InvalidReviewCommentLines extends Data.TaggedError("InvalidReviewCo
   }
 }
 
+/** 照合する差分を渡さずにインラインコメントを投稿しようとした場合の失敗。 */
+export class InlineCommentsWithoutPatch extends Data.TaggedError("InlineCommentsWithoutPatch")<{
+  readonly totalComments: number;
+}> {
+  override get message(): string {
+    const summary =
+      `inline comments require --patch: ${this.totalComments} comments ` +
+      "were given without a patch";
+    return `${summary}
+
+how to fix:
+  get-review-infoのパスJSONに\`patch\`がある場合は、そのパスを\`--patch\`に渡してください。
+  \`patch\`が無い場合はインラインコメントの位置を検証できないので、
+  commentsを空配列にして、指摘はレビュー本文(body)に書いてください。`;
+  }
+}
+
+/**
+ * 照合する差分が無い場合に、インラインコメントが含まれていないことを検証します。
+ * 差分が無いまま投稿するとAPIが行番号を拒否してレビュー全体が投稿されないため、
+ * 1件でもあれば`InlineCommentsWithoutPatch`で失敗します。
+ */
+export function rejectCommentsWithoutPatch(
+  comments: readonly ReviewComment[],
+): Effect.Effect<void, InlineCommentsWithoutPatch> {
+  return comments.length === 0
+    ? Effect.void
+    : Effect.fail(new InlineCommentsWithoutPatch({ totalComments: comments.length }));
+}
+
 /** hunkヘッダから、sideごとのコメント可能な行範囲を求めます。 */
 function hunkRanges(hunk: DiffHunk, side: DiffSide): readonly CommentableRange[] {
   const start = side === "RIGHT" ? hunk.newStart : hunk.oldStart;

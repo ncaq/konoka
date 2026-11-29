@@ -6,13 +6,14 @@
  */
 
 import { NodeServices, NodeRuntime } from "@effect/platform-node";
-import { Console, Effect, FileSystem } from "effect";
+import { Console, Effect, FileSystem, Option } from "effect";
 import { Argument, Command } from "effect/cli";
 import { dryRunFlag, patchFlag } from "../cli-params";
 import { createOctokitClient } from "../client";
+import { rejectCommentsWithoutPatch } from "../review-comment-lines";
 import { decodeReviewSubmission } from "../review-decoder";
 import { previewReview, submitReview } from "../review-poster";
-import { parseNumberedDiff } from "../unified-diff";
+import { type DiffFile, parseNumberedDiff } from "../unified-diff";
 
 const json = Argument.String("json").pipe(
   Argument.withDescription("レビュー投稿用のJSON文字列(ReviewSubmissionSchemaに準拠)。"),
@@ -25,7 +26,15 @@ const command = Command.make(
     Effect.gen(function* () {
       const submission = decodeReviewSubmission(json);
       const fs = yield* FileSystem.FileSystem;
-      const diffFiles = parseNumberedDiff(yield* fs.readFileString(patch));
+      // get-review-infoが差分を取得できなかった場合は`--patch`が省かれるので、
+      // インラインコメントが無いことだけを確かめて空の差分として扱います。
+      const diffFiles = yield* Option.match(patch, {
+        onSome: (patchPath) => fs.readFileString(patchPath).pipe(Effect.map(parseNumberedDiff)),
+        onNone: () =>
+          rejectCommentsWithoutPatch(submission.comments ?? []).pipe(
+            Effect.as<readonly DiffFile[]>([]),
+          ),
+      });
       if (dryRun) {
         const params = yield* previewReview(submission, diffFiles);
         yield* Console.log(JSON.stringify({ dryRun: true, params }, null, 2));

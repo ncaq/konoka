@@ -7,7 +7,7 @@ import { ReviewContextSchema } from "./context-type";
 import { ConversationSchema } from "./conversation";
 import { IncrementalChangesetSchema } from "./incremental-changeset";
 import { numberDiff } from "./numbered-patch";
-import type { ReviewInfo } from "./review-info";
+import { type ReviewInfo, ReviewInfoFailureSchema } from "./review-info";
 import {
   ExecutionSchema,
   PrNumberSchema,
@@ -38,14 +38,20 @@ const AbsolutePathSchema = Schema.NonEmptyString.pipe(
   Schema.check(Schema.makeFilter(isAbsolute, { description: "absolute file path" })),
 );
 
+/**
+ * get-review-infoが標準出力へ書き出すパスJSON。
+ * 取得に失敗した情報のキーは省かれ、`failures`に何が取れなかったのかと失敗の内容が入ります。
+ * 失敗が無い場合は`failures`自体を省きます。
+ */
 export const ReviewInfoFilePathsSchema = Schema.Struct({
   context: AbsolutePathSchema,
-  patch: AbsolutePathSchema,
-  commits: AbsolutePathSchema,
+  patch: Schema.optionalKey(AbsolutePathSchema),
+  commits: Schema.optionalKey(AbsolutePathSchema),
   changesetMetadata: Schema.optionalKey(AbsolutePathSchema),
   conversation: Schema.optionalKey(AbsolutePathSchema),
   previousReview: Schema.optionalKey(AbsolutePathSchema),
   incrementalChangeset: Schema.optionalKey(AbsolutePathSchema),
+  failures: Schema.optionalKey(Schema.NonEmptyArray(ReviewInfoFailureSchema)),
 });
 
 export type ReviewInfoFilePaths = typeof ReviewInfoFilePathsSchema.Type;
@@ -133,9 +139,11 @@ export function writeReviewInfoFiles(
     });
 
     const context = path.join(workDirectory, "context.json");
+    const diffValue = reviewInfo.diff;
     const patch = path.join(workDirectory, "changeset.patch");
+    const commitLogValue = reviewInfo.commitLog;
     const commits = path.join(workDirectory, "commits.log");
-    const headCommitId = reviewInfo.changeset.headCommitId;
+    const headCommitId = commitLogValue?.headCommitId;
     const changesetMetadata = path.join(workDirectory, "changeset-metadata.json");
     const conversationValue = reviewInfo.conversation;
     const conversationPath = path.join(workDirectory, "conversation.json");
@@ -151,8 +159,8 @@ export function writeReviewInfoFiles(
         ),
         // レビュワーが`Read`ツールの表示する行番号と取り違えないよう、
         // hunk内の各行にファイル自体の行番号を前置して書き出します。
-        fs.writeFileString(patch, numberDiff(reviewInfo.changeset.diff)),
-        fs.writeFileString(commits, reviewInfo.changeset.log),
+        diffValue == null ? Effect.void : fs.writeFileString(patch, numberDiff(diffValue)),
+        commitLogValue == null ? Effect.void : fs.writeFileString(commits, commitLogValue.log),
         headCommitId == null
           ? Effect.void
           : encodeJson(ChangesetMetadataSchema, { headCommitId }).pipe(
@@ -179,14 +187,15 @@ export function writeReviewInfoFiles(
 
     return yield* Schema.decodeUnknownEffect(ReviewInfoFilePathsSchema)({
       context,
-      patch,
-      commits,
+      ...(diffValue == null ? {} : { patch }),
+      ...(commitLogValue == null ? {} : { commits }),
       ...(headCommitId == null ? {} : { changesetMetadata }),
       ...(conversationValue == null ? {} : { conversation: conversationPath }),
       ...(previousReviewValue == null ? {} : { previousReview: previousReviewPath }),
       ...(incrementalChangesetValue == null
         ? {}
         : { incrementalChangeset: incrementalChangesetPath }),
+      ...(reviewInfo.failures.length === 0 ? {} : { failures: reviewInfo.failures }),
     });
   });
 }

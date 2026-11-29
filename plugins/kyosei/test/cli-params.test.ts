@@ -61,7 +61,7 @@ describe("patchFlag", () => {
       const fs = yield* FileSystem.FileSystem;
       const patch = yield* fs.makeTempFileScoped();
       const input = yield* parseWith(params, ["--patch", patch, "json"]);
-      expect(input.patch).toBe(patch);
+      expect(input.patch).toEqual(Option.some(patch));
       expect(input.json).toBe("json");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -79,10 +79,11 @@ describe("patchFlag", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("省略すると失敗する", () =>
+  it.effect("省略すると`Option.none`になる", () =>
     Effect.gen(function* () {
-      const result = yield* parseWith(params, ["json"]).pipe(Effect.exit);
-      expect(result._tag).toBe("Failure");
+      const input = yield* parseWith(params, ["json"]);
+      expect(Option.isNone(input.patch)).toBe(true);
+      expect(input.json).toBe("json");
     }),
   );
 });

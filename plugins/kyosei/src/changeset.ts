@@ -2,7 +2,8 @@
  * 変更セットの取得を行うモジュール。
  * GitHub出力ではOctokit経由でGitHub APIから取得し、
  * ローカル出力ではcontextに解決済みのブランチ情報を使って
- * gitコマンドで差分を取得します。
+ * gitコマンドで取得します。
+ * 差分とコミットログは片方だけ失敗することがあるので、別々に取得します。
  */
 
 import { Data, Effect } from "effect";
@@ -20,47 +21,60 @@ class UnexpectedDiffResponseType extends Data.TaggedError("UnexpectedDiffRespons
   }
 }
 
-/**
- * レビュー対象の変更セット。
- * 差分とコミットログを含みます。
- */
-export interface Changeset {
-  readonly diff: string;
+/** レビュー対象のコミットログ。 */
+export interface CommitLog {
   readonly log: string;
   /** PRのheadコミットSHA。GitHub出力時のみ設定されます。 */
   readonly headCommitId?: string;
 }
 
+/** ローカル出力でdiffとlogに渡すコミットの範囲。 */
+function localRange(context: LocalOutputContext): string {
+  const base =
+    context.remoteName != null ? `${context.remoteName}/${context.baseBranch}` : context.baseBranch;
+  return `${base}...HEAD`;
+}
+
 /**
- * GitHub出力向けの変更セットを取得します。
- * GitHub APIからdiff形式で差分を取得し、
- * コミット一覧もAPIから取得します。
+ * GitHub出力向けにPRの差分をdiff形式で取得します。
+ * 変更されたファイルが多すぎるPRなどでは、GitHub APIがdiff形式の取得を拒否して失敗します。
  */
-function getPrChangeset(
+function getPrDiff(
   octokit: Octokit,
   context: GitHubOutputContext,
-): Effect.Effect<Changeset, UnexpectedDiffResponseType | UnknownError> {
+): Effect.Effect<string, UnexpectedDiffResponseType | UnknownError> {
   return Effect.gen(function* () {
-    const [diffResponse, allCommits] = yield* Effect.all(
-      [
-        Effect.tryPromise(() =>
-          octokit.rest.pulls.get({
-            owner: context.pr.owner,
-            repo: context.pr.repo,
-            pull_number: context.pr.prNumber,
-            mediaType: { format: "diff" },
-          }),
-        ),
-        Effect.tryPromise(() =>
-          octokit.paginate(octokit.rest.pulls.listCommits, {
-            owner: context.pr.owner,
-            repo: context.pr.repo,
-            pull_number: context.pr.prNumber,
-            per_page: 100,
-          }),
-        ),
-      ],
-      { concurrency: "unbounded" },
+    const response = yield* Effect.tryPromise(() =>
+      octokit.rest.pulls.get({
+        owner: context.pr.owner,
+        repo: context.pr.repo,
+        pull_number: context.pr.prNumber,
+        mediaType: { format: "diff" },
+      }),
+    );
+    // mediaType diffを指定するとレスポンスが文字列になります。
+    if (typeof response.data !== "string") {
+      return yield* new UnexpectedDiffResponseType();
+    }
+    return response.data;
+  });
+}
+
+/**
+ * GitHub出力向けにPRのコミット一覧をAPIから取得し、コミットログの形に整えます。
+ */
+function getPrCommitLog(
+  octokit: Octokit,
+  context: GitHubOutputContext,
+): Effect.Effect<CommitLog, UnknownError> {
+  return Effect.gen(function* () {
+    const allCommits = yield* Effect.tryPromise(() =>
+      octokit.paginate(octokit.rest.pulls.listCommits, {
+        owner: context.pr.owner,
+        repo: context.pr.repo,
+        pull_number: context.pr.prNumber,
+        per_page: 100,
+      }),
     );
     const log = allCommits
       .map((c) => {
@@ -75,10 +89,6 @@ Date: ${authorDate}
 `;
       })
       .join("\n");
-    // mediaType diffを指定するとレスポンスが文字列になります。
-    if (typeof diffResponse.data !== "string") {
-      return yield* new UnexpectedDiffResponseType();
-    }
     // コミット一覧の最後のエントリからPRのheadコミットSHAを取得します。
     // GitHub APIの`pulls.listCommits`は時系列昇順(古い順)で返すため、
     // ページネーションで全件取得した配列の末尾がPRのheadコミットに相当します。
@@ -86,7 +96,6 @@ Date: ${authorDate}
     // コミット一覧から取得しています。
     const lastCommit = allCommits.at(-1);
     return {
-      diff: diffResponse.data,
       log,
       ...(lastCommit != null ? { headCommitId: lastCommit.sha } : {}),
     };
@@ -94,46 +103,33 @@ Date: ${authorDate}
 }
 
 /**
- * ローカル出力向けの変更セットを取得します。
- * contextのbaseBranchとremoteNameからdiffとlogを生成します。
+ * レビューコンテキストに応じて差分を取得します。
  */
-function getLocalChangeset(
-  context: LocalOutputContext,
-): Effect.Effect<
-  Changeset,
-  UnexpectedDiffResponseType | PlatformError | UnknownError,
-  ChildProcessSpawner.ChildProcessSpawner
-> {
-  return Effect.gen(function* () {
-    const base =
-      context.remoteName != null
-        ? `${context.remoteName}/${context.baseBranch}`
-        : context.baseBranch;
-    const range = `${base}...HEAD`;
-    const [diff, log] = yield* Effect.all(
-      [
-        commandString("git", ["diff", "--end-of-options", range]),
-        commandString("git", ["log", "--end-of-options", range]),
-      ],
-      { concurrency: "unbounded" },
-    );
-    return { diff, log };
-  });
-}
-
-/**
- * レビューコンテキストに応じて変更セットを取得します。
- */
-export function getChangeset(
+export function getDiff(
   octokit: Octokit,
   context: ReviewContext,
 ): Effect.Effect<
-  Changeset,
+  string,
   UnexpectedDiffResponseType | PlatformError | UnknownError,
   ChildProcessSpawner.ChildProcessSpawner
 > {
   if (context.output === "github") {
-    return getPrChangeset(octokit, context);
+    return getPrDiff(octokit, context);
   }
-  return getLocalChangeset(context);
+  return commandString("git", ["diff", "--end-of-options", localRange(context)]);
+}
+
+/**
+ * レビューコンテキストに応じてコミットログを取得します。
+ */
+export function getCommitLog(
+  octokit: Octokit,
+  context: ReviewContext,
+): Effect.Effect<CommitLog, PlatformError | UnknownError, ChildProcessSpawner.ChildProcessSpawner> {
+  if (context.output === "github") {
+    return getPrCommitLog(octokit, context);
+  }
+  return commandString("git", ["log", "--end-of-options", localRange(context)]).pipe(
+    Effect.map((log) => ({ log })),
+  );
 }

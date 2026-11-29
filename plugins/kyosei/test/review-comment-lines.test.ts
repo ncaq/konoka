@@ -1,7 +1,11 @@
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
-import { type CommentLineProblem, validateCommentLines } from "../src/review-comment-lines";
+import {
+  type CommentLineProblem,
+  rejectCommentsWithoutPatch,
+  validateCommentLines,
+} from "../src/review-comment-lines";
 import type { ReviewCommentSchema } from "../src/review-schema";
 import { parseUnifiedDiff } from "../src/unified-diff";
 import { diffLines } from "./diff-lines";
@@ -199,6 +203,26 @@ describe("validateCommentLines", () => {
           複数行コメントはstartLine < lineで、両方が同じhunkに含まれている必要があります。
           上の範囲内に収められない指摘はcommentsから外し、レビュー本文(body)に書いてください。"
       `);
+    }),
+  );
+});
+
+describe("rejectCommentsWithoutPatch", () => {
+  it.effect("インラインコメントが無ければ通る", () => rejectCommentsWithoutPatch([]));
+
+  it.effect("インラインコメントがあれば件数を含めて失敗する", () =>
+    Effect.gen(function* () {
+      const error = yield* rejectCommentsWithoutPatch([
+        comment({ path: "src/foo.ts", line: 30 }),
+        comment({ path: "src/foo.ts", line: 31 }),
+      ]).pipe(Effect.flip);
+
+      expect(error._tag).toBe("InlineCommentsWithoutPatch");
+      expect(error.totalComments).toBe(2);
+      expect(error.message).toContain(
+        "inline comments require --patch: 2 comments were given without a patch",
+      );
+      expect(error.message).toContain("指摘はレビュー本文(body)に書いてください");
     }),
   );
 });
