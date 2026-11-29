@@ -17,7 +17,6 @@ import * as PR from "parser-ts/ParseResult";
 import * as P from "parser-ts/Parser";
 import { type Stream, stream } from "parser-ts/Stream";
 import * as C from "parser-ts/char";
-import * as S from "parser-ts/string";
 
 // 構造。
 
@@ -147,13 +146,65 @@ const restOfLine: P.Parser<C.Char, string> = (input: Stream<C.Char>) => {
   return PR.success(line.endsWith("\r") ? line.slice(0, -1) : line, stream(buffer, end + 1), input);
 };
 
-/** 行全体の元の文字列を`raw`として控えてから、同じ行を`parser`で解釈します。 */
+/**
+ * 固定の文字列。`S.string`と同じく、一致すればその文字列を返します。
+ *
+ * `restOfLine`と同じ理由で基本パーサとして直接書いています。
+ * `S.string`は1文字ごとにパーサを連結するので、
+ * ヘッダ行ごとに複数の候補を試すと、
+ * 数千ファイルのdiffで連結の固定費が秒単位になるためです。
+ */
+function literal(text: string): P.Parser<C.Char, string> {
+  const chars = text.split("");
+  return (input: Stream<C.Char>) => {
+    const { buffer, cursor } = input;
+    return chars.every((char, index) => buffer[cursor + index] === char)
+      ? PR.success(text, stream(buffer, cursor + chars.length), input)
+      : PR.error(input, [JSON.stringify(text)]);
+  };
+}
+
+/**
+ * 行内で`predicate`を満たす1文字以上の並び。改行は含めません。
+ * `C.many1`と同じ結果を、`literal`と同じ理由で1文字ずつ連結せずに読みます。
+ * 入力全体を切り出すと呼ぶたびに入力の長さの時間がかかるので、
+ * 現在の行だけを切り出して調べます。
+ */
+function charsWhile1(
+  predicate: (char: C.Char) => boolean,
+  expected: string,
+): P.Parser<C.Char, string> {
+  return (input: Stream<C.Char>) => {
+    const { buffer, cursor } = input;
+    const lineEnd = buffer.indexOf("\n", cursor);
+    const line = buffer.slice(cursor, lineEnd < 0 ? buffer.length : lineEnd);
+    const found = line.findIndex((char) => !predicate(char));
+    const chars = found < 0 ? line : line.slice(0, found);
+    return chars.length === 0
+      ? PR.error(input, [expected])
+      : PR.success(chars.join(""), stream(buffer, cursor + chars.length), input);
+  };
+}
+
+/**
+ * 1行を`parser`で解釈し、その行の元の文字列を`raw`として添えます。
+ * `parser`は改行まで含めてちょうど1行を消費するものに限ります。
+ *
+ * 先に行全体を先読みしてから解釈すると、
+ * 解釈に失敗する候補を試すたびに行を切り出すことになるので、
+ * 成功した時だけ消費した範囲から`restOfLine`と同じ形で切り出します。
+ */
 function withRaw<A>(parser: P.Parser<C.Char, A>): P.Parser<C.Char, { raw: string; value: A }> {
-  return pipe(
-    P.lookAhead(restOfLine),
-    P.bindTo("raw"),
-    P.bind("value", () => parser),
-  );
+  return (input: Stream<C.Char>) => {
+    const result = parser(input);
+    if (E.isLeft(result)) {
+      return result;
+    }
+    const { value, next } = result.right;
+    const line = input.buffer.slice(input.cursor, next.cursor - 1).join("");
+    const raw = line.endsWith("\r") ? line.slice(0, -1) : line;
+    return PR.success({ raw, value }, next, input);
+  };
 }
 
 /** `parser`が先読みで成功する位置では失敗します。否定先読み。 */
@@ -166,7 +217,7 @@ function notFollowedBy<A>(parser: P.Parser<C.Char, A>): P.Parser<C.Char, void> {
 
 /** 符号なし10進整数。`S.int`は負号も受け付けてしまい削除行の`-`と衝突するため使いません。 */
 const unsignedInt: P.Parser<C.Char, number> = pipe(
-  C.many1(C.digit),
+  charsWhile1((char) => "0" <= char && char <= "9", "a digit"),
   P.map((digits) => Number.parseInt(digits, 10)),
 );
 
@@ -187,12 +238,12 @@ const hunkRange: P.Parser<C.Char, { readonly start: number; readonly count: numb
 
 /** `@@ -a[,b] +c[,d] @@`の数値部分。末尾の関数名ヒントは読みません。 */
 const hunkHeaderNumbers: P.Parser<C.Char, HunkHeader> = pipe(
-  S.string("@@ -"),
+  literal("@@ -"),
   P.apSecond(hunkRange),
   P.bindTo("older"),
-  P.apFirst(S.string(" +")),
+  P.apFirst(literal(" +")),
   P.bind("newer", () => hunkRange),
-  P.apFirst(S.string(" @@")),
+  P.apFirst(literal(" @@")),
   P.map(({ older, newer }) => ({
     oldStart: older.start,
     oldLines: older.count,
@@ -322,11 +373,11 @@ const quotedPath: P.Parser<C.Char, string> = pipe(
 );
 
 /** クォートなしのパス。GNU diff形式のタブ以降(タイムスタンプ)は読みません。 */
-const plainPath: P.Parser<C.Char, string> = C.many1(C.notOneOf("\t\n"));
+const plainPath: P.Parser<C.Char, string> = charsWhile1((char) => char !== "\t", "a path");
 
 /** `/dev/null`は存在しないファイルを表すため`none`。 */
 const devNull: P.Parser<C.Char, Option.Option<string>> = pipe(
-  S.string("/dev/null"),
+  literal("/dev/null"),
   P.map(() => Option.none()),
 );
 
@@ -345,7 +396,7 @@ function stripPrefix(path: string, prefix: string): string {
 /** `lead`で始まり、パスの後ろに何が続いても行末まで読み飛ばす行。 */
 function pathLine(lead: string, prefix: string): P.Parser<C.Char, Option.Option<string>> {
   return pipe(
-    S.string(lead),
+    literal(lead),
     P.apSecond(headerPath),
     P.apFirst(restOfLine),
     P.map(Option.map((path) => stripPrefix(path, prefix))),
@@ -402,7 +453,7 @@ const diffGitPaths: P.Parser<C.Char, DiffGitPaths> = pipe(
 // ファイルヘッダ行。
 
 const fileStartLine: P.Parser<C.Char, HeaderLine> = pipe(
-  withRaw(pipe(S.string("diff --git "), P.apSecond(diffGitPaths))),
+  withRaw(pipe(literal("diff --git "), P.apSecond(diffGitPaths))),
   P.map(({ raw, value }) => ({ kind: "fileStart", raw, ...value })),
 );
 
@@ -433,8 +484,8 @@ function renameLine(lead: string, kind: "renameFrom" | "renameTo"): P.Parser<C.C
 const binaryLine: P.Parser<C.Char, HeaderLine> = pipe(
   withRaw(
     pipe(
-      S.string("Binary files "),
-      P.alt(() => S.string("GIT binary patch")),
+      literal("Binary files "),
+      P.alt(() => literal("GIT binary patch")),
       P.apFirst(restOfLine),
     ),
   ),
@@ -443,7 +494,7 @@ const binaryLine: P.Parser<C.Char, HeaderLine> = pipe(
 
 /** 意味を持たないヘッダ行(`index`, `new file mode`など)。ファイルやhunkの始まりは含みません。 */
 const otherHeaderLine: P.Parser<C.Char, HeaderLine> = pipe(
-  notFollowedBy(S.string("diff --git ")),
+  notFollowedBy(literal("diff --git ")),
   P.apSecond(notFollowedBy(hunkHeaderNumbers)),
   P.apSecond(restOfLine),
   P.map((raw) => ({ kind: "other", raw })),
