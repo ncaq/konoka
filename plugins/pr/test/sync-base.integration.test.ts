@@ -208,4 +208,62 @@ describe("syncBaseのgit操作", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     );
   });
+
+  describe("シェルのメタ文字を含むbaseブランチ", () => {
+    /** シェルに解釈されるとカレントディレクトリにできるファイルの名前です。 */
+    const marker = "pwned";
+
+    /**
+     * gitがブランチ名として受け付けるシェルのメタ文字を含む名前です。
+     * どれもシェルに解釈されると`touch pwned`を実行します。
+     */
+    const payloads = [
+      `main;touch\${IFS}${marker}`,
+      `main$(touch\${IFS}${marker})`,
+      `main\`touch\${IFS}${marker}\``,
+      `main|touch\${IFS}${marker}`,
+      `main&&touch\${IFS}${marker}`,
+    ];
+
+    /** 指定したディレクトリにマーカーのファイルがあるかを返します。 */
+    function markerExists(
+      dir: string,
+    ): Effect.Effect<boolean, PlatformError, FileSystem.FileSystem | Path.Path> {
+      return Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        return yield* fs.exists(path.join(dir, marker));
+      });
+    }
+
+    it.effect.each(payloads)("%sはシェルに渡すとコマンドが実行される", (payload) =>
+      Effect.gen(function* () {
+        // 以降のテストがコマンドの実行を検出できることを確かめる対照実験です。
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped();
+        chdir(dir);
+        yield* runStdout("sh", ["-c", `echo ${payload}`]);
+        expect(yield* markerExists(dir)).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
+
+    it.effect.each(payloads)("%sは1つのブランチ名として扱われコマンドは実行されない", (payload) =>
+      Effect.gen(function* () {
+        const { seed, clone } = yield* setupClone;
+        // 上流にその名前のブランチを実際に作り、fetchまで成功させます。
+        chdir(seed);
+        yield* git("branch", payload);
+        yield* git("push", "--quiet", "origin", `refs/heads/${payload}`);
+        chdir(clone);
+
+        yield* validateBaseBranch(payload);
+        const baseRef = yield* fetchBase("origin", payload);
+        expect(baseRef).toBe(`refs/remotes/origin/${payload}`);
+        expect(yield* git("rev-parse", "--verify", "--quiet", baseRef)).not.toBe("");
+
+        expect(yield* markerExists(seed)).toBe(false);
+        expect(yield* markerExists(clone)).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
+  });
 });
