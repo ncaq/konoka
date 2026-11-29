@@ -5,7 +5,11 @@ import { describe, expect, vi } from "vitest";
 import type { PrIdentifier } from "../src/context-type";
 import { getIncrementalChangeset } from "../src/incremental-changeset";
 
-const target: PrIdentifier = { owner: "test-owner", repo: "test-repo", prNumber: 42 };
+const target = {
+  owner: "test-owner",
+  repo: "test-repo",
+  prNumber: 42,
+} as const satisfies PrIdentifier;
 const baseSha = "abcdef1abcdef1abcdef1abcdef1abcdef1abcd";
 const headSha = "1234567123456712345671234567123456712345";
 

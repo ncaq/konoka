@@ -11,7 +11,7 @@ function githubContext(host: string): RespondContext {
 }
 
 /** カレントブランチからPRを特定した場合のようにホスト情報を持たないコンテキスト。 */
-const localContext: RespondContext = {};
+const localContext = {} as const satisfies RespondContext;
 
 const baseUrlEnvironmentVariableNameList = [
   "GITHUB_API_URL",

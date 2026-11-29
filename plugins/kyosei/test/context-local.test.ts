@@ -1,11 +1,12 @@
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
-import type { Octokit } from "octokit";
+import { Octokit } from "octokit";
 import { describe, expect } from "vitest";
 import { resolveLocalContext } from "../src/context-local";
 import { FakeCommandError, fakeChildProcessSpawner } from "./fake-command";
 
-const dummyOctokit = {} as Octokit;
+/** APIを呼ばれない前提のOctokit。作るだけでは通信しません。 */
+const dummyOctokit = new Octokit();
 
 describe("resolveLocalContext", () => {
   // ブランチ解決の入口で必ずgitが必要なので、

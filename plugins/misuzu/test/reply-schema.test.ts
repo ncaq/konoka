@@ -13,7 +13,7 @@ const validSubmission = {
       resolve: true,
     },
   ],
-};
+} as const;
 
 // デコードは同期的なEffectなので`runSync`で十分です。
 // 失敗はFiberFailureのthrowとして観測します。

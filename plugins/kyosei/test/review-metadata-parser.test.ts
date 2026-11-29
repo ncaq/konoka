@@ -22,7 +22,7 @@ const baseInput = {
   event: "COMMENT",
   body: "review summary",
   headCommitId: "a214aef83b6ce8f",
-};
+} as const;
 
 beforeEach(() => {
   vi.unstubAllEnvs();

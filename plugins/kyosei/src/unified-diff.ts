@@ -231,23 +231,24 @@ const octalEscape: P.Parser<C.Char, number[]> = pipe(
   P.map(({ first, second, third }) => [first * 64 + second * 8 + third]),
 );
 
-const simpleEscapeBytes: Readonly<Record<string, number>> = {
-  '"': 0x22,
-  "\\": 0x5c,
-  a: 0x07,
-  b: 0x08,
-  f: 0x0c,
-  n: 0x0a,
-  r: 0x0d,
-  t: 0x09,
-  v: 0x0b,
-};
+/** 1文字エスケープの文字と、それが表すバイト。任意の文字で引くので`Map`にしています。 */
+const simpleEscapeBytes: ReadonlyMap<string, number> = new Map([
+  ['"', 0x22],
+  ["\\", 0x5c],
+  ["a", 0x07],
+  ["b", 0x08],
+  ["f", 0x0c],
+  ["n", 0x0a],
+  ["r", 0x0d],
+  ["t", 0x09],
+  ["v", 0x0b],
+]);
 
 /** `\n`や`\"`のような1文字エスケープ。 */
 const simpleEscape: P.Parser<C.Char, number[]> = pipe(
   P.item<C.Char>(),
   P.chain((c) => {
-    const byte = simpleEscapeBytes[c];
+    const byte = simpleEscapeBytes.get(c);
     return byte == null ? P.fail<C.Char, number[]>() : P.succeed([byte]);
   }),
 );

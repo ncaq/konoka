@@ -17,7 +17,7 @@ const claudeFakeLayer = fakeChildProcessSpawner(() =>
  * `src/bar.ts`は旧ファイルの10〜20行目(削除)にコメントを付けられます。
  * 行番号の検証はhunkヘッダだけを見るため、`lines`は空で構いません。
  */
-const fixtureDiff: readonly DiffFile[] = [
+const fixtureDiff = [
   {
     kind: "modified",
     path: "src/foo.ts",
@@ -60,7 +60,7 @@ const fixtureDiff: readonly DiffFile[] = [
       ],
     },
   },
-];
+] as const satisfies readonly DiffFile[];
 
 /** テスト用の最小限の有効な入力。 */
 const validInput = {
@@ -70,7 +70,7 @@ const validInput = {
   event: "APPROVE",
   body: "review body",
   headCommitId: "0123456789abcdef0123456789abcdef01234567",
-};
+} as const;
 
 describe("submitReview", () => {
   function createMockOctokit(): Octokit {

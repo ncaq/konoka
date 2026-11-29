@@ -11,19 +11,19 @@ const validSubmission = {
   repo: "konoka",
   prNumber: 42,
   threadReplies: [{ threadId: "PRRT_1", body: "reply 1", resolve: false }],
-};
+} as const;
 
 const matchingContext = {
   pr: { owner: "ncaq", repo: "konoka", prNumber: 42 },
   host: "github.com",
-};
+} as const;
 
 /** カレントブランチからPRを特定した場合のホスト情報を持たないコンテキスト。投稿先検証の対象になります。 */
 const localContextWithPr = {
   pr: { owner: "ncaq", repo: "konoka", prNumber: 42 },
-};
+} as const;
 
-const localContextWithoutPr = {};
+const localContextWithoutPr = {} as const;
 
 interface SubmissionFiles {
   readonly submissionPath: string;

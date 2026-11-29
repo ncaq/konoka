@@ -5,7 +5,7 @@ import { describe, expect, vi, type Mock } from "vitest";
 import type { ReplySubmission } from "../src/reply-schema";
 import { submitReplies } from "../src/thread-mutation";
 
-const baseSubmission: ReplySubmission = {
+const baseSubmission = {
   owner: "ncaq",
   repo: "konoka",
   prNumber: 42,
@@ -13,7 +13,7 @@ const baseSubmission: ReplySubmission = {
     { threadId: "PRRT_1", body: "reply 1", resolve: true },
     { threadId: "PRRT_2", body: "reply 2", resolve: false },
   ],
-};
+} as const satisfies ReplySubmission;
 
 type GraphqlHandler = (query: string, variables: { threadId: string }) => Promise<unknown>;
 

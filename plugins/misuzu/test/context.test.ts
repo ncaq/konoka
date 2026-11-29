@@ -1,12 +1,13 @@
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
-import type { Octokit } from "octokit";
+import { Octokit } from "octokit";
 import { describe, expect } from "vitest";
 import { detectRespondContext, InvalidPrUrlArgument } from "../src/context";
 import { FakeCommandError, fakeChildProcessSpawner } from "./fake-command";
 
-const dummyOctokit = {} as Octokit;
+/** APIを呼ばれない前提のOctokit。作るだけでは通信しません。 */
+const dummyOctokit = new Octokit();
 
 const failingCommandLayer = fakeChildProcessSpawner(() =>
   Effect.fail(new FakeCommandError({ message: "simulated git failure" })),
