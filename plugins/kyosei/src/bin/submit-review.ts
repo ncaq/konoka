@@ -3,6 +3,8 @@
  * コマンドライン引数からJSON形式のレビューデータを受け取り、
  * `--patch`で受け取った差分とインラインコメントの行番号を照合してから、
  * GitHub APIでレビューを投稿します。
+ * `--patch`を省略した場合は照合する差分が無いので、
+ * インラインコメントが無いことだけを確かめます。
  */
 
 import { NodeServices, NodeRuntime } from "@effect/platform-node";
