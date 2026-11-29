@@ -68,12 +68,24 @@ const truncatedDescription =
   "GitHub APIが一覧を返すファイルの件数の上限に達したので、" +
   "それより後ろのファイルは含まれていない可能性があります。";
 
+/**
+ * 説明に載せるファイルのパスを、1行のJSON文字列にします。
+ * パスはPRの作成者が自由に決められ、説明はレビュー本文のコードブロックに入ります。
+ * 改行やバッククォートでコードブロックから抜け出せないように、
+ * `JSON.stringify`で改行や制御文字をエスケープし、バッククォートも```にします。
+ */
+function quoteListedPath(path: string): string {
+  return JSON.stringify(path).replaceAll("`", "\\u0060");
+}
+
 /** 差分を得られなかったファイルの説明。ファイルが無ければ説明もありません。 */
 function describeMissingPaths(missingPaths: readonly string[]): readonly string[] {
   if (missingPaths.length === 0) {
     return [] as const;
   }
-  const listed = missingPaths.slice(0, maxListedMissingPaths).map((path) => `- ${path}`);
+  const listed = missingPaths
+    .slice(0, maxListedMissingPaths)
+    .map((path) => `- ${quoteListedPath(path)}`);
   const rest = missingPaths.length - listed.length;
   return [
     (

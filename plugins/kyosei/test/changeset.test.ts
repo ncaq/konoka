@@ -128,7 +128,7 @@ describe("getDiff", () => {
               "以下の1件のファイルは、GitHub APIが差分を返さなかったので含まれていません。",
               "バイナリファイルか、差分が大きすぎるファイルです。",
               "",
-              "- image.png",
+              '- "image.png"',
               "",
               "diff形式で取得した時の失敗:",
               "UnknownError: An error occurred in Effect.tryPromise",
@@ -158,7 +158,7 @@ describe("getDiff", () => {
         const diff = yield* getDiff(octokit, githubContext);
 
         expect(diff.missing).toContain("以下の60件のファイル");
-        expect(diff.missing).toContain("- image-49.png\n- 他10件");
+        expect(diff.missing).toContain('- "image-49.png"\n- 他10件');
         expect(diff.missing).not.toContain("image-50.png");
       }).pipe(Effect.provide(noGitLayer)),
     );
