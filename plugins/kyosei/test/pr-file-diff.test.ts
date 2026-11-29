@@ -224,6 +224,29 @@ describe("getPrFileDiff", () => {
     }),
   );
 
+  it.effect("取り直しで分かった本当のchangesを使って欠けたファイルを報告する", () =>
+    Effect.gen(function* () {
+      const patch = addedLinesPatch(3);
+      const patched = (filename: string): FakeFile =>
+        ({ filename, status: "added", patch, changes: 3 }) as const satisfies FakeFile;
+      // 100件のページでは先頭の10件で上限に達し、`huge.json`より後ろは`changes`も0に省かれます。
+      // 10件のページで取り直すと`huge.json`の後ろに`patch`付きのファイルが来るので、
+      // `huge.json`はそれ以上取り直されません。
+      const { octokit } = fakeOctokit(
+        [
+          ...Array.from({ length: 10 } as const, (_, i) => patched(`file-${i}.txt`)),
+          { filename: "huge.json", status: "modified", changes: 100000 },
+          patched("file-11.txt"),
+        ] as const,
+        patch.length * 10,
+      );
+
+      const fileDiff = yield* getPrFileDiff(octokit, pr);
+
+      expect(fileDiff.missingPaths).toEqual(["huge.json"] as const);
+    }),
+  );
+
   it.effect("patchが1件も無いページは取り直さない", () =>
     Effect.gen(function* () {
       const { octokit, calls } = fakeOctokit([
