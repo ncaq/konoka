@@ -15,6 +15,15 @@ const __dirname: string = path.dirname(__filename);
 /** そのプロジェクトの.gitignoreのパス。 */
 const gitignorePath: string = path.resolve(__dirname, ".gitignore");
 
+/** トップレベルの`const`宣言の宣言子を選ぶASTセレクタ。 */
+const constDeclarator: string = [
+  ":matches(Program, ExportNamedDeclaration)",
+  "VariableDeclaration[kind='const']",
+  "VariableDeclarator",
+].join(" > ");
+/** 配列かオブジェクトのリテラルを選ぶASTセレクタ。 */
+const literal = ":matches(ArrayExpression, ObjectExpression)";
+
 /** ESLintが使用する設定を定義。 */
 const config: ReturnType<typeof defineConfig> = defineConfig(
   // どのプロジェクトでも共通して適用するルール。
@@ -90,20 +99,17 @@ const config: ReturnType<typeof defineConfig> = defineConfig(
       "no-restricted-syntax": [
         "error",
         {
-          selector:
-            ":matches(Program, ExportNamedDeclaration) > VariableDeclaration[kind='const'] > VariableDeclarator:not([id.typeAnnotation]) > :matches(ArrayExpression, ObjectExpression).init",
+          selector: `${constDeclarator}:not([id.typeAnnotation]) > ${literal}.init`,
           message:
             "トップレベルの定数の配列やオブジェクトのリテラルには`as const`を付けてください。",
         },
         {
-          selector:
-            ":matches(Program, ExportNamedDeclaration) > VariableDeclaration[kind='const'] > VariableDeclarator[id.typeAnnotation] > :matches(ArrayExpression, ObjectExpression).init",
+          selector: `${constDeclarator}[id.typeAnnotation] > ${literal}.init`,
           message:
             "トップレベルの定数の配列やオブジェクトのリテラルには型アノテーションではなく`as const satisfies T`を使ってください。",
         },
         {
-          selector:
-            ":matches(Program, ExportNamedDeclaration) > VariableDeclaration[kind='const'] > VariableDeclarator > TSSatisfiesExpression.init > :matches(ArrayExpression, ObjectExpression).expression",
+          selector: `${constDeclarator} > TSSatisfiesExpression.init > ${literal}.expression`,
           message: "`satisfies`の前に`as const`を付けてください。",
         },
       ],
