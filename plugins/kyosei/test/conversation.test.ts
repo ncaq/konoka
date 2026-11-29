@@ -37,6 +37,7 @@ describe("getConversation", () => {
             {
               id: "R1",
               author: { login: "reviewer" },
+              viewerDidAuthor: true,
               state: "APPROVED",
               body: "LGTM",
               submittedAt: "2026-01-01T00:00:00Z",
@@ -100,6 +101,7 @@ describe("getConversation", () => {
           {
             id: "R1",
             author: "reviewer",
+            viewerDidAuthor: true,
             state: "APPROVED",
             body: "LGTM",
             submittedAt: "2026-01-01T00:00:00Z",

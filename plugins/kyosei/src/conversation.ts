@@ -37,6 +37,11 @@ export type ConversationComment = typeof ConversationCommentSchema.Type;
 export const ConversationReviewSchema = Schema.Struct({
   id: Schema.NonEmptyString,
   author: Schema.NullOr(Schema.NonEmptyString),
+  /**
+   * APIを呼び出している認証主体自身が投稿したレビューか。
+   * botの`login`はAPIによって`[bot]`の有無が違うので、名前の比較ではなくGitHubの判定を使います。
+   */
+  viewerDidAuthor: Schema.Boolean,
   state: Schema.NonEmptyString,
   body: Schema.String,
   submittedAt: Schema.NullOr(Schema.String),
@@ -108,6 +113,7 @@ interface GraphQLCommentNode {
 interface GraphQLReviewNode {
   readonly id: string;
   readonly author: GraphQLAuthor | null;
+  readonly viewerDidAuthor: boolean;
   readonly state: string;
   readonly body: string;
   readonly submittedAt: string | null;
@@ -177,6 +183,7 @@ const commentFields = `
 const reviewFields = `
   id
   author { login }
+  viewerDidAuthor
   state
   body
   submittedAt
@@ -305,6 +312,7 @@ function mapReviewNode(node: GraphQLReviewNode): ConversationReview {
   return {
     id: node.id,
     author: node.author?.login ?? null,
+    viewerDidAuthor: node.viewerDidAuthor,
     state: node.state,
     body: node.body,
     submittedAt: node.submittedAt,

@@ -55,6 +55,7 @@ node ${CLAUDE_PLUGIN_ROOT}/dist/bin/get-review-info.js $ARGUMENTS
   レビュー(`reviews`)、インラインのレビュースレッド(`reviewThreads`)です。
   PRが特定できたときだけ存在します。
 - `previousReview`: このスキルが前回投稿したレビューです。
+  今回と同じアカウントで投稿したレビューだけが対象です。
   `event`が前回の判定、`metadata.commit`が前回レビューしたコミットです。
 - `incrementalChangeset`: 前回レビューしたコミットから現在までに、
   内容の変更があったかを`status`で表します。

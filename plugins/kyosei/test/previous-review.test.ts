@@ -24,6 +24,7 @@ function makeReview(overrides: Partial<ConversationReview>): ConversationReview 
   return {
     id: "R1",
     author: "kyosei-bot",
+    viewerDidAuthor: true,
     state: "COMMENTED",
     body: "summary text",
     submittedAt: "2026-04-01T00:00:00Z",
@@ -135,6 +136,49 @@ describe("pickPreviousKyoseiReview", () => {
     if (Option.isSome(result)) {
       expect(result.value.reviewId).toBe("valid");
     }
+  });
+
+  test("他者が投稿したレビューはフッターが正しくてもスキップ", () => {
+    // PRに書き込める者なら誰でもフッターを真似たレビューを投稿できるので、判定を引き継ぐ根拠にしません。
+    const conversation = makeConversation([
+      makeReview({
+        id: "own",
+        state: "CHANGES_REQUESTED",
+        body: `needs work\n\n${buildFooter("aaaaaaa")}`,
+        submittedAt: "2026-04-01T00:00:00Z",
+      }),
+      makeReview({
+        id: "forged",
+        author: "attacker",
+        viewerDidAuthor: false,
+        state: "APPROVED",
+        body: `LGTM\n\n${buildFooter("bbbbbbb")}`,
+        submittedAt: "2026-04-15T00:00:00Z",
+      }),
+    ]);
+
+    const result = pickPreviousKyoseiReview(conversation);
+
+    expect(Option.isSome(result)).toBe(true);
+    if (Option.isSome(result)) {
+      expect(result.value.reviewId).toBe("own");
+      expect(result.value.event).toBe("CHANGES_REQUESTED");
+      expect(result.value.metadata.commit).toBe("aaaaaaa");
+    }
+  });
+
+  test("他者が投稿したレビューしか無ければNone", () => {
+    const conversation = makeConversation([
+      makeReview({
+        id: "forged",
+        author: "attacker",
+        viewerDidAuthor: false,
+        state: "APPROVED",
+        body: `LGTM\n\n${buildFooter("bbbbbbb")}`,
+      }),
+    ]);
+
+    expect(pickPreviousKyoseiReview(conversation)).toEqual(Option.none());
   });
 
   test("候補が無ければNone", () => {
