@@ -4,6 +4,10 @@
  * ローカル出力ではcontextに解決済みのブランチ情報を使って
  * gitコマンドで取得します。
  * 差分とコミットログは片方だけ失敗することがあるので、別々に取得します。
+ *
+ * GitHub出力では、最初にPRのbaseとheadのコミットを確定させ、差分をそのコミットを指定して取得します。
+ * PRを指定して取得する差分は取得した時点のPRの内容なので、
+ * 取得している間にforce pushされると、レビューした差分と投稿先のコミットが食い違うためです。
  */
 
 import { Data, Effect } from "effect";
@@ -12,7 +16,7 @@ import type { PlatformError } from "effect/PlatformError";
 import type { ChildProcessSpawner } from "effect/process";
 import type { Octokit } from "octokit";
 import { commandString } from "./command";
-import type { GitHubOutputContext, LocalOutputContext, ReviewContext } from "./context-type";
+import type { GitHubOutputContext, LocalOutputContext, PrIdentifier } from "./context-type";
 import { describeError } from "./error-description";
 import { getPrFileDiff, type PrFileDiff } from "./pr-file-diff";
 
@@ -26,9 +30,37 @@ class UnexpectedDiffResponseType extends Data.TaggedError("UnexpectedDiffRespons
 /** レビュー対象のコミットログ。 */
 export interface CommitLog {
   readonly log: string;
-  /** PRのheadコミットSHA。GitHub出力時のみ設定されます。 */
-  readonly headCommitId?: string;
 }
+
+/**
+ * ある時点でのPRのbaseとheadのコミット。
+ * 差分とレビューの投稿先を同じコミットに固定するために使います。
+ */
+export interface PrRevision {
+  readonly baseSha: string;
+  readonly headSha: string;
+}
+
+/** レビュー情報を取得している間にPRが更新された場合の失敗。 */
+export class PrUpdatedDuringCollection extends Data.TaggedError("PrUpdatedDuringCollection")<{
+  readonly expected: PrRevision;
+  readonly actual?: PrRevision;
+}> {
+  override get message(): string {
+    return (
+      [
+        "the pull request was updated while collecting the review information",
+        `expected: base ${this.expected.baseSha}, head ${this.expected.headSha}`,
+        ...(this.actual == null
+          ? ([] as const)
+          : ([`actual: base ${this.actual.baseSha}, head ${this.actual.headSha}`] as const)),
+      ] as const
+    ).join("\n");
+  }
+}
+
+/** `pulls.listCommits`が一覧を返すコミットの上限。 */
+const maxListedCommits = 250 as const;
 
 /** ローカル出力でdiffとlogに渡すコミットの範囲。 */
 function localRange(context: LocalOutputContext): string {
@@ -122,19 +154,48 @@ function describeMissing(fileDiff: PrFileDiff, diffFormatError: unknown): string
 }
 
 /**
+ * PRの現在のbaseとheadのコミットを取得します。
+ * headのコミットはコミット一覧の末尾からは取りません。
+ * 一覧は250件までしか返らないので、それより多いPRでは末尾がheadにならないためです。
+ */
+export function getPrRevision(
+  octokit: Octokit,
+  pr: PrIdentifier,
+): Effect.Effect<PrRevision, UnknownError> {
+  return Effect.tryPromise(() =>
+    octokit.rest.pulls.get({
+      owner: pr.owner,
+      repo: pr.repo,
+      pull_number: pr.prNumber,
+    } as const),
+  ).pipe(
+    Effect.map(
+      (response) =>
+        ({
+          baseSha: response.data.base.sha,
+          headSha: response.data.head.sha,
+        }) as const satisfies PrRevision,
+    ),
+  );
+}
+
+/**
  * GitHub出力向けにPRの差分をdiff形式で取得します。
+ * `revision`のコミットを指定して比較するので、取得している間にPRが更新されても内容は変わりません。
+ * baseとheadを`...`で繋ぐ比較は、PRの差分と同じく共通の祖先からheadまでの差分になります。
  * 変更されたファイルが多すぎるPRなどでは、GitHub APIがdiff形式の取得を拒否して失敗します。
  */
 function getPrDiffInDiffFormat(
   octokit: Octokit,
   context: GitHubOutputContext,
+  revision: PrRevision,
 ): Effect.Effect<string, UnexpectedDiffResponseType | UnknownError> {
   return Effect.gen(function* () {
     const response = yield* Effect.tryPromise(() =>
-      octokit.rest.pulls.get({
+      octokit.rest.repos.compareCommitsWithBasehead({
         owner: context.pr.owner,
         repo: context.pr.repo,
-        pull_number: context.pr.prNumber,
+        basehead: `${revision.baseSha}...${revision.headSha}`,
         mediaType: { format: "diff" },
       } as const),
     );
@@ -147,15 +208,37 @@ function getPrDiffInDiffFormat(
 }
 
 /**
- * GitHub出力向けにPRの差分を取得します。
+ * ファイルごとのpatchから差分を組み立て、組み立てている間にPRが更新されていないことを確かめます。
+ * `pulls.listFiles`はコミットを指定できず、取得した時点のPRの内容を返します。
+ * 取得した後のbaseとheadが`revision`と違えば、別のコミットの差分が混ざった恐れがあるので失敗します。
+ * 取得している途中だけ別のコミットに変えて、確かめる前に元のコミットへ戻された場合は見分けられません。
+ */
+function getPrFileDiffAt(
+  octokit: Octokit,
+  context: GitHubOutputContext,
+  revision: PrRevision,
+): Effect.Effect<PrFileDiff, PrUpdatedDuringCollection | UnknownError> {
+  return Effect.gen(function* () {
+    const fileDiff = yield* getPrFileDiff(octokit, context.pr);
+    const actual = yield* getPrRevision(octokit, context.pr);
+    if (actual.baseSha !== revision.baseSha || actual.headSha !== revision.headSha) {
+      return yield* new PrUpdatedDuringCollection({ expected: revision, actual } as const);
+    }
+    return fileDiff;
+  });
+}
+
+/**
+ * GitHub出力向けに、`revision`の時点のPRの差分を取得します。
  * diff形式で取得できなかった場合は、エラーメッセージが勧める通りに、
  * `pulls.listFiles`のファイルごとのpatchから組み立てます。
  */
-function getPrDiff(
+export function getPrDiff(
   octokit: Octokit,
   context: GitHubOutputContext,
+  revision: PrRevision,
 ): Effect.Effect<Diff, PrDiffUnavailable> {
-  return getPrDiffInDiffFormat(octokit, context).pipe(
+  return getPrDiffInDiffFormat(octokit, context, revision).pipe(
     Effect.map((text) => ({ text }) as const satisfies Diff),
     Effect.catch((diffFormatError) =>
       Effect.gen(function* () {
@@ -163,7 +246,7 @@ function getPrDiff(
           "failed to get the PR diff in diff format; assembling it from per-file patches: " +
             describeError(diffFormatError),
         );
-        const fileDiff = yield* getPrFileDiff(octokit, context.pr).pipe(
+        const fileDiff = yield* getPrFileDiffAt(octokit, context, revision).pipe(
           Effect.mapError(
             (fileDiffError) => new PrDiffUnavailable({ diffFormatError, fileDiffError }),
           ),
@@ -180,11 +263,13 @@ function getPrDiff(
 
 /**
  * GitHub出力向けにPRのコミット一覧をAPIから取得し、コミットログの形に整えます。
+ * 一覧はコミットを指定して取得できないので、`revision`のheadが含まれていることを確かめます。
  */
-function getPrCommitLog(
+export function getPrCommitLog(
   octokit: Octokit,
   context: GitHubOutputContext,
-): Effect.Effect<CommitLog, UnknownError> {
+  revision: PrRevision,
+): Effect.Effect<CommitLog, PrUpdatedDuringCollection | UnknownError> {
   return Effect.gen(function* () {
     const allCommits = yield* Effect.tryPromise(() =>
       octokit.paginate(octokit.rest.pulls.listCommits, {
@@ -194,6 +279,16 @@ function getPrCommitLog(
         per_page: 100,
       } as const),
     );
+    // 一覧が上限で打ち切られていなければ、headのコミットが含まれているはずです。
+    // 含まれていなければ、取得している間にPRが更新されて別の時点の一覧になっています。
+    // コミットが1件も無いPRと、上限で打ち切られた一覧では確かめられません。
+    if (
+      allCommits.length > 0 &&
+      allCommits.length < maxListedCommits &&
+      !allCommits.some((c) => c.sha === revision.headSha)
+    ) {
+      return yield* new PrUpdatedDuringCollection({ expected: revision } as const);
+    }
     const log = allCommits
       .map((c) => {
         // まず入ってないことはないと思うので雑なフォールバック値を設定しています。
@@ -207,44 +302,27 @@ Date: ${authorDate}
 `;
       })
       .join("\n");
-    // コミット一覧の最後のエントリからPRのheadコミットSHAを取得します。
-    // GitHub APIの`pulls.listCommits`は時系列昇順(古い順)で返すため、
-    // ページネーションで全件取得した配列の末尾がPRのheadコミットに相当します。
-    // `pulls.get`にmediaType diffを指定するとレスポンスが文字列になりhead SHAが取れないため、
-    // コミット一覧から取得しています。
-    const lastCommit = allCommits.at(-1);
-    return {
-      log,
-      ...(lastCommit != null ? { headCommitId: lastCommit.sha } : {}),
-    } as const satisfies CommitLog;
+    return { log } as const satisfies CommitLog;
   });
 }
 
 /**
- * レビューコンテキストに応じて差分を取得します。
+ * ローカル出力向けに、gitコマンドで差分を取得します。
  */
-export function getDiff(
-  octokit: Octokit,
-  context: ReviewContext,
-): Effect.Effect<Diff, PrDiffUnavailable | PlatformError, ChildProcessSpawner.ChildProcessSpawner> {
-  if (context.output === "github") {
-    return getPrDiff(octokit, context);
-  }
+export function getLocalDiff(
+  context: LocalOutputContext,
+): Effect.Effect<Diff, PlatformError, ChildProcessSpawner.ChildProcessSpawner> {
   return commandString("git", ["diff", "--end-of-options", localRange(context)] as const).pipe(
     Effect.map((text) => ({ text }) as const satisfies Diff),
   );
 }
 
 /**
- * レビューコンテキストに応じてコミットログを取得します。
+ * ローカル出力向けに、gitコマンドでコミットログを取得します。
  */
-export function getCommitLog(
-  octokit: Octokit,
-  context: ReviewContext,
-): Effect.Effect<CommitLog, PlatformError | UnknownError, ChildProcessSpawner.ChildProcessSpawner> {
-  if (context.output === "github") {
-    return getPrCommitLog(octokit, context);
-  }
+export function getLocalCommitLog(
+  context: LocalOutputContext,
+): Effect.Effect<CommitLog, PlatformError, ChildProcessSpawner.ChildProcessSpawner> {
   return commandString("git", ["log", "--end-of-options", localRange(context)] as const).pipe(
     Effect.map((log) => ({ log }) as const satisfies CommitLog),
   );

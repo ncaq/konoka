@@ -94,7 +94,7 @@ export function writeReviewInfoFiles(
     const patch = path.join(workDirectory, "changeset.patch");
     const commitLogValue = reviewInfo.commitLog;
     const commits = path.join(workDirectory, "commits.log");
-    const headCommitId = commitLogValue?.headCommitId;
+    const headCommitId = reviewInfo.headCommitId;
     const changesetMetadata = path.join(workDirectory, "changeset-metadata.json");
     const conversationValue = reviewInfo.conversation;
     const conversationPath = path.join(workDirectory, "conversation.json");

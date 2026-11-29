@@ -51,6 +51,7 @@ node ${CLAUDE_PLUGIN_ROOT}/dist/bin/get-review-info.js $ARGUMENTS
   hunkの中の各行の先頭に、そのファイル自体の行番号が付いています。
 - `commits`: コミットログです。
 - `changesetMetadata`: `headCommitId`を持ちます。GitHub出力のときだけ存在します。
+  `patch`の差分を取得したのと同じコミットで、レビューの投稿先です。
 - `conversation`: PRのタイトルと本文、PR全体へのコメント(`comments`)、
   レビュー(`reviews`)、インラインのレビュースレッド(`reviewThreads`)です。
   PRが特定できたときだけ存在します。

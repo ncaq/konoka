@@ -30,8 +30,8 @@ const incrementalChangeset = Schema.decodeUnknownSync(IncrementalChangesetSchema
 
 const completeCommitLog = {
   log: "commit feedface\nAuthor: Test User\n",
-  headCommitId: "feedfacefeedfacefeedfacefeedfacefeedface",
 } as const;
+const headCommitId = "feedfacefeedfacefeedfacefeedfacefeedface" as const;
 
 const completeReviewInfo = {
   context: {
@@ -51,6 +51,7 @@ const completeReviewInfo = {
     ] as const
   ).join("\n"),
   commitLog: completeCommitLog,
+  headCommitId,
   conversation: {
     title: "Test PR",
     body: "Body",
@@ -76,6 +77,7 @@ const localReviewInfo = {
 const partialReviewInfo = {
   context: completeReviewInfo.context,
   commitLog: completeCommitLog,
+  headCommitId,
   failures: [
     {
       keys: ["patch"],
@@ -151,7 +153,7 @@ describe("writeReviewInfoFiles", () => {
       );
       expect(yield* fs.readFileString(filePaths.commits ?? "")).toBe(completeCommitLog.log);
       expect(JSON.parse(yield* fs.readFileString(filePaths.changesetMetadata ?? ""))).toEqual({
-        headCommitId: completeCommitLog.headCommitId,
+        headCommitId,
       });
       expect(JSON.parse(yield* fs.readFileString(filePaths.conversation ?? ""))).toEqual(
         completeReviewInfo.conversation,

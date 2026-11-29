@@ -8,8 +8,16 @@
 import { Array as Arr, Effect, Option, Result, Schema } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 import type { Octokit } from "octokit";
-import { type CommitLog, getCommitLog, getDiff } from "./changeset";
-import type { ReviewContext } from "./context-type";
+import {
+  type CommitLog,
+  type Diff,
+  getLocalCommitLog,
+  getLocalDiff,
+  getPrCommitLog,
+  getPrDiff,
+  getPrRevision,
+} from "./changeset";
+import type { GitHubOutputContext, LocalOutputContext, ReviewContext } from "./context-type";
 import type { Conversation } from "./conversation";
 import { getConversation } from "./conversation";
 import { describeError } from "./error-description";
@@ -46,6 +54,11 @@ export interface ReviewInfo {
   readonly context: ReviewContext;
   readonly diff?: string;
   readonly commitLog?: CommitLog;
+  /**
+   * 差分を取得した時点のPRのheadコミットSHA。レビューの投稿先です。
+   * GitHub出力時のみ設定されます。
+   */
+  readonly headCommitId?: string;
   readonly conversation?: Conversation;
   readonly previousReview?: typeof PreviousReviewSchema.Type;
   readonly incrementalChangeset?: typeof IncrementalChangesetSchema.Type;
@@ -70,6 +83,85 @@ function attempt<A, E, R>(
   );
 }
 
+/** 差分とコミットログの取得結果。 */
+interface Changeset {
+  readonly diff?: Diff;
+  readonly commitLog?: CommitLog;
+  /** 差分を取得した時点のPRのheadコミットSHA。GitHub出力時のみ設定されます。 */
+  readonly headCommitId?: string;
+  readonly failures: readonly ReviewInfoFailure[];
+}
+
+/** 差分とコミットログの取得の成否を`Changeset`にまとめます。 */
+function summarizeChangeset(
+  diffResult: Result.Result<Diff, ReviewInfoFailure>,
+  commitLogResult: Result.Result<CommitLog, ReviewInfoFailure>,
+): Changeset {
+  const diff = Result.getOrUndefined(diffResult);
+  const commitLog = Result.getOrUndefined(commitLogResult);
+  // 差分は取れても一部が欠けていることがあるので、その場合も`patch`の失敗として記録します。
+  const diffFailures = Result.match(diffResult, {
+    onFailure: (failure) => [failure] as const,
+    onSuccess: ({ missing }) =>
+      missing == null ? ([] as const) : ([{ keys: ["patch"], message: missing }] as const),
+  } as const);
+  return {
+    ...(diff == null ? {} : { diff }),
+    ...(commitLog == null ? {} : { commitLog }),
+    failures: [...diffFailures, ...Arr.getFailures([commitLogResult] as const)] as const,
+  } as const satisfies Changeset;
+}
+
+/** ローカル出力向けに、差分とコミットログを並列で取得します。 */
+function getLocalChangeset(
+  context: LocalOutputContext,
+): Effect.Effect<Changeset, never, ChildProcessSpawner.ChildProcessSpawner> {
+  return Effect.all(
+    [
+      attempt(getLocalDiff(context), ["patch"] as const),
+      attempt(getLocalCommitLog(context), ["commits"] as const),
+    ] as const,
+    { concurrency: "unbounded" } as const,
+  ).pipe(
+    Effect.map(([diffResult, commitLogResult]) => summarizeChangeset(diffResult, commitLogResult)),
+  );
+}
+
+/**
+ * GitHub出力向けに、差分とコミットログを取得します。
+ * 最初にPRのbaseとheadのコミットを確定させ、そのコミットの差分を取得します。
+ * レビューは確定させたheadに投稿するので、取得している間にPRが更新されても、
+ * レビューした差分と投稿先のコミットが食い違いません。
+ * コミットを確定できなければ、差分とコミットログも取得しません。
+ */
+function getGitHubChangeset(
+  octokit: Octokit,
+  context: GitHubOutputContext,
+): Effect.Effect<Changeset> {
+  return Effect.gen(function* () {
+    const revisionResult = yield* attempt(getPrRevision(octokit, context.pr), [
+      "patch",
+      "commits",
+      "changesetMetadata",
+    ] as const);
+    if (Result.isFailure(revisionResult)) {
+      return { failures: [revisionResult.failure] as const } as const satisfies Changeset;
+    }
+    const revision = revisionResult.success;
+    const [diffResult, commitLogResult] = yield* Effect.all(
+      [
+        attempt(getPrDiff(octokit, context, revision), ["patch"] as const),
+        attempt(getPrCommitLog(octokit, context, revision), ["commits"] as const),
+      ] as const,
+      { concurrency: "unbounded" } as const,
+    );
+    return {
+      ...summarizeChangeset(diffResult, commitLogResult),
+      headCommitId: revision.headSha,
+    } as const satisfies Changeset;
+  });
+}
+
 /**
  * レビューコンテキストに応じてレビュー情報を統合的に取得します。
  * 差分とコミットログと、PRが特定できている場合はconversationを並列で取得します。
@@ -81,16 +173,11 @@ export function getReviewInfo(
 ): Effect.Effect<ReviewInfo, never, ChildProcessSpawner.ChildProcessSpawner> {
   return Effect.gen(function* () {
     const pr = context.pr;
-    const [diffResult, commitLogResult, conversationResult] = yield* Effect.all(
+    const [changeset, conversationResult] = yield* Effect.all(
       [
-        attempt(getDiff(octokit, context), ["patch"] as const),
-        attempt(
-          getCommitLog(octokit, context),
-          // GitHub出力では`changesetMetadata`の`headCommitId`もコミット一覧から得ています。
-          context.output === "github"
-            ? (["commits", "changesetMetadata"] as const)
-            : (["commits"] as const),
-        ),
+        context.output === "github"
+          ? getGitHubChangeset(octokit, context)
+          : getLocalChangeset(context),
         pr == null
           ? Effect.succeed(Result.succeed(undefined))
           : attempt(getConversation(octokit, pr), ["conversation"] as const),
@@ -98,28 +185,21 @@ export function getReviewInfo(
       { concurrency: "unbounded" } as const,
     );
 
-    const diff = Result.getOrUndefined(diffResult);
-    const commitLog = Result.getOrUndefined(commitLogResult);
+    const { diff, commitLog, headCommitId } = changeset;
     const conversation = Result.getOrUndefined(conversationResult);
-    // 差分は取れても一部が欠けていることがあるので、その場合も`patch`の失敗として記録します。
-    const diffFailures = Result.match(diffResult, {
-      onFailure: (failure) => [failure] as const,
-      onSuccess: ({ missing }) =>
-        missing == null ? ([] as const) : ([{ keys: ["patch"], message: missing }] as const),
-    } as const);
     const failures = [
-      ...diffFailures,
-      ...Arr.getFailures([commitLogResult, conversationResult] as const),
+      ...changeset.failures,
+      ...Arr.getFailures([conversationResult] as const),
     ] as const;
     const reviewInfo = {
       context,
       ...(diff == null ? {} : { diff: diff.text }),
       ...(commitLog == null ? {} : { commitLog }),
+      ...(headCommitId == null ? {} : { headCommitId }),
       ...(conversation == null ? {} : { conversation }),
       failures,
     } as const satisfies ReviewInfo;
 
-    const headCommitId = commitLog?.headCommitId;
     if (pr == null || conversation == null || headCommitId == null) {
       return reviewInfo;
     }
