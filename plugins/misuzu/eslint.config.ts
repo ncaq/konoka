@@ -15,6 +15,15 @@ const __dirname: string = path.dirname(__filename);
 /** そのプロジェクトの.gitignoreのパス。 */
 const gitignorePath: string = path.resolve(__dirname, ".gitignore");
 
+/** トップレベルの`const`宣言の宣言子を選ぶASTセレクタ。 */
+const constDeclarator: string = [
+  ":matches(Program, ExportNamedDeclaration)",
+  "VariableDeclaration[kind='const']",
+  "VariableDeclarator",
+].join(" > ");
+/** 配列かオブジェクトのリテラルを選ぶASTセレクタ。 */
+const literal = ":matches(ArrayExpression, ObjectExpression)";
+
 /** ESLintが使用する設定を定義。 */
 const config: ReturnType<typeof defineConfig> = defineConfig(
   // どのプロジェクトでも共通して適用するルール。
@@ -73,6 +82,35 @@ const config: ReturnType<typeof defineConfig> = defineConfig(
         "error",
         {
           allowExpressions: true, // インラインな関数式にはいちいち要求しません。
+        },
+      ],
+      // 配列やオブジェクトのリテラルへの型表明を禁止します。
+      // `as const`はこのルールの対象外なので、`as const`か`as const satisfies T`へ誘導します。
+      "@typescript-eslint/consistent-type-assertions": [
+        "error",
+        {
+          assertionStyle: "as",
+          arrayLiteralTypeAssertions: "never",
+          objectLiteralTypeAssertions: "never",
+        },
+      ],
+      // トップレベルの定数の配列やオブジェクトのリテラルには`as const`を要求します。
+      // 可変性が必要な場合など`as const`が適さない場合は理由を書いて無効化してください。
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: `${constDeclarator}:not([id.typeAnnotation]) > ${literal}.init`,
+          message:
+            "トップレベルの定数の配列やオブジェクトのリテラルには`as const`を付けてください。",
+        },
+        {
+          selector: `${constDeclarator}[id.typeAnnotation] > ${literal}.init`,
+          message:
+            "トップレベルの定数の配列やオブジェクトのリテラルには型アノテーションではなく`as const satisfies T`を使ってください。",
+        },
+        {
+          selector: `${constDeclarator} > TSSatisfiesExpression.init > ${literal}.expression`,
+          message: "`satisfies`の前に`as const`を付けてください。",
         },
       ],
     },

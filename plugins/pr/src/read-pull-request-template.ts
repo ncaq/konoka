@@ -53,12 +53,12 @@ function readMultiAtLocation(
     const dir = path.join(root, location);
     const found = yield* findCaseInsensitive(dir, templateDirName);
     if (Option.isNone(found)) {
-      return [] as readonly PullRequestTemplate[];
+      return [];
     }
     const templateDir = location === "." ? found.value : path.join(location, found.value);
     const entries = yield* readdirIfExists(path.join(root, templateDir));
     if (Option.isNone(entries)) {
-      return [] as readonly PullRequestTemplate[];
+      return [];
     }
     const mdEntries = entries.value.filter((entry) => entry.toLowerCase().endsWith(".md"));
     const templates = yield* Effect.all(

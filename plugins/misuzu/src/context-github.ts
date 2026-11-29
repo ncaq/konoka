@@ -26,7 +26,7 @@ function parseUrl(input: string): Result.Result<URL, string> {
  * 接頭辞の部分一致ではなくフラグメント全体との完全一致で判定し、
  * `r`のような短い接頭辞が他の形式を誤って拾わないようにしています。
  */
-const focusPatternList: readonly { pattern: RegExp; kind: Focus["kind"] }[] = [
+const focusPatternList = [
   // レビュー全体。例: #pullrequestreview-123456789
   { pattern: /^pullrequestreview-([0-9]+)$/, kind: "review" },
   // Conversationタブのレビュースレッドコメント。例: #discussion_r123456789
@@ -35,7 +35,7 @@ const focusPatternList: readonly { pattern: RegExp; kind: Focus["kind"] }[] = [
   { pattern: /^r([0-9]+)$/, kind: "review-comment" },
   // PR全体へのコメント。例: #issuecomment-123456789
   { pattern: /^issuecomment-([0-9]+)$/, kind: "issue-comment" },
-];
+] as const satisfies readonly { readonly pattern: RegExp; readonly kind: Focus["kind"] }[];
 
 /**
  * URLフラグメントから優先対応対象を抽出します。

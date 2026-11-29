@@ -9,7 +9,7 @@ const validInput = {
   event: "APPROVE",
   body: "review body",
   headCommitId: "0123456789abcdef0123456789abcdef01234567",
-};
+} as const;
 
 describe("decodeReviewSubmission", () => {
   test("最小限の有効な入力をデコードできる", () => {

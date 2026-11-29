@@ -3,13 +3,13 @@ import { formatReviewCommentBody } from "../src/review-comment-body";
 import type { ReviewCommentSchema } from "../src/review-schema";
 
 /** テスト用の最小限の有効なコメント。`tags`は呼び出し側で上書きする想定。 */
-const baseComment: typeof ReviewCommentSchema.Type = {
+const baseComment = {
   path: "src/foo.ts",
   body: "fix this",
   line: 10,
   level: "NOTE",
   tags: [],
-};
+} as const satisfies typeof ReviewCommentSchema.Type;
 
 describe("formatReviewCommentBody", () => {
   test("tagsが空配列ならタグラベル行を出力しない", () => {

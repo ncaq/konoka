@@ -1,11 +1,15 @@
 import { it } from "@effect/vitest";
 import { Effect, Option } from "effect";
-import type { Octokit } from "octokit";
+import { Octokit } from "octokit";
 import { describe, expect, vi } from "vitest";
 import { findPrForCurrentBranch } from "../src/context-local";
 import { FakeCommandError, fakeChildProcessSpawner, type CommandHandler } from "./fake-command";
 
-const dummyOctokit = {} as Octokit;
+/** APIを呼ばれない前提のOctokit。呼ばれたらネットワークに出ずに即座に失敗します。 */
+const dummyOctokit = new Octokit({
+  request: { fetch: () => Promise.reject(new Error("unexpected API call")) },
+  retry: { enabled: false },
+});
 
 /** コマンドと引数の連結文字列をキーにstdoutを返すハンドラを作ります。 */
 function gitHandler(outputs: Record<string, string>): CommandHandler {
@@ -24,7 +28,7 @@ const githubGitOutputs = {
   "git rev-parse --abbrev-ref --symbolic-full-name @{upstream}": "origin/feature\n",
   "git rev-parse --abbrev-ref HEAD": "feature\n",
   "git remote get-url origin": "git@github.com:ncaq/konoka.git\n",
-};
+} as const;
 
 interface OctokitRestMock {
   octokit: Octokit;

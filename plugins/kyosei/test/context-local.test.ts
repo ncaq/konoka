@@ -1,11 +1,15 @@
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
-import type { Octokit } from "octokit";
+import { Octokit } from "octokit";
 import { describe, expect } from "vitest";
 import { resolveLocalContext } from "../src/context-local";
 import { FakeCommandError, fakeChildProcessSpawner } from "./fake-command";
 
-const dummyOctokit = {} as Octokit;
+/** APIを呼ばれない前提のOctokit。呼ばれたらネットワークに出ずに即座に失敗します。 */
+const dummyOctokit = new Octokit({
+  request: { fetch: () => Promise.reject(new Error("unexpected API call")) },
+  retry: { enabled: false },
+});
 
 describe("resolveLocalContext", () => {
   // ブランチ解決の入口で必ずgitが必要なので、

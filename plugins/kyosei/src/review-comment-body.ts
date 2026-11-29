@@ -7,14 +7,14 @@
 import { wrapBareUrls } from "./markdown-autolink";
 import type { ReviewCommentSchema, ReviewTagSchema } from "./review-schema";
 
-const reviewTagLabel: Record<typeof ReviewTagSchema.Type, string> = {
+const reviewTagLabel = {
   "code-quality": "🧹 Code Quality",
   dependency: "📦 Dependency",
   documentation: "📚 Documentation",
   performance: "⚡ Performance",
   security: "🔒 Security",
   test: "🧪 Test",
-};
+} as const satisfies Record<typeof ReviewTagSchema.Type, string>;
 
 function quoteAlertLine(line: string): string {
   return `> ${line}`;

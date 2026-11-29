@@ -4,7 +4,7 @@ import { FileSystem, Path, ConfigProvider, Effect } from "effect";
 import { describe, expect } from "vitest";
 import { writeRespondInfoFiles, type RespondInfo } from "../src/respond-info-files";
 
-const githubRespondInfo: RespondInfo = {
+const githubRespondInfo = {
   context: {
     pr: { owner: "test", repo: "repo", prNumber: 1 },
     host: "github.com",
@@ -21,11 +21,11 @@ const githubRespondInfo: RespondInfo = {
     reviews: [],
     reviewThreads: [],
   },
-};
+} as const satisfies RespondInfo;
 
-const localRespondInfo: RespondInfo = {
+const localRespondInfo = {
   context: {},
-};
+} as const satisfies RespondInfo;
 
 describe("writeRespondInfoFiles", () => {
   it.effect("`RUNNER_TEMP`を`XDG_RUNTIME_DIR`より優先する", () =>
