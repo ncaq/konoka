@@ -4,6 +4,7 @@ import type { PlatformError } from "effect/PlatformError";
 import type { ChildProcessSpawner } from "effect/process";
 import { createWorkdirPath } from "./create-workdir";
 import { getEditmsgPath } from "./get-editmsg-path";
+import type { UnsafeWorkDirectory } from "./work-directory";
 import { EmptyCommitError, writePatch } from "./write-patch";
 
 /**
@@ -12,7 +13,7 @@ import { EmptyCommitError, writePatch } from "./write-patch";
  */
 export const prepareCommit: Effect.Effect<
   void,
-  PlatformError | EmptyCommitError,
+  PlatformError | EmptyCommitError | UnsafeWorkDirectory,
   FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Terminal.Terminal
 > = Effect.gen(function* () {
   const terminal = yield* Terminal.Terminal;
