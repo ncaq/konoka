@@ -72,7 +72,7 @@ const truncatedDescription =
  * 説明に載せるファイルのパスを、1行のJSON文字列にします。
  * パスはPRの作成者が自由に決められ、説明はレビュー本文のコードブロックに入ります。
  * 改行やバッククォートでコードブロックから抜け出せないように、
- * `JSON.stringify`で改行や制御文字をエスケープし、バッククォートも```にします。
+ * `JSON.stringify`で改行や制御文字をエスケープし、バッククォートも`\u0060`の6文字にします。
  */
 function quoteListedPath(path: string): string {
   return JSON.stringify(path).replaceAll("`", "\\u0060");
