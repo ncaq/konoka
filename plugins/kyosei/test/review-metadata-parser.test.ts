@@ -38,13 +38,19 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-/** PR行だけを差し替えられるフッターを組み立てます。 */
-function footerLines({ pr }: { pr: string }): string {
+/** PR行とレビューしたコミットを差し替えられるフッターを組み立てます。 */
+function footerLines({
+  pr = "- PR: #178",
+  commit = "a214aef83b6ce8f",
+}: {
+  pr?: string;
+  commit?: string;
+}): string {
   return [
     "<details>",
     "<summary>Review metadata</summary>",
     "",
-    "- Reviewed commit: a214aef83b6ce8f",
+    `- Reviewed commit: ${commit}`,
     pr,
     "- kyosei: 3.3.0",
     "- kyosei-action: unknown",
@@ -312,6 +318,63 @@ describe("parseFooterMetadata", () => {
 
   test("PR番号の後ろに文字が続けばNone", () => {
     const body = footerLines({ pr: "- PR: #178 (draft)" });
+    expect(parseFooterMetadata(body)).toEqual(Option.none());
+  });
+
+  test("要約にフッターと同じ形のブロックがあっても末尾のフッターを復元する", () => {
+    // 要約はLLMが書く文章なので、レビュー対象のPRに誘導されて偽のフッターを含み得ます。
+    const body = [
+      "このPRが追加するテンプレートは以下の通りです。",
+      footerLines({ commit: "bbbbbbb" }),
+      footerLines({ commit: "a214aef83b6ce8f" }),
+    ].join("\n");
+
+    const restored = parseFooterMetadata(body);
+
+    expect(Option.isSome(restored)).toBe(true);
+    if (Option.isSome(restored)) {
+      expect(restored.value.commit).toBe("a214aef83b6ce8f");
+    }
+  });
+
+  test("要約に別のdetailsブロックがあっても末尾のフッターを復元する", () => {
+    const body = [
+      "<details>",
+      "<summary>補足</summary>",
+      "",
+      "折りたたんだ補足です。",
+      "",
+      "</details>",
+      footerLines({}),
+    ].join("\n");
+
+    const restored = parseFooterMetadata(body);
+
+    expect(Option.isSome(restored)).toBe(true);
+    if (Option.isSome(restored)) {
+      expect(restored.value.commit).toBe("a214aef83b6ce8f");
+    }
+  });
+
+  test("フッターの後ろに別のdetailsブロックがあればNone", () => {
+    const body = [footerLines({}), "<details>", "<summary>補足</summary>", "", "</details>"].join(
+      "\n",
+    );
+    expect(parseFooterMetadata(body)).toEqual(Option.none());
+  });
+
+  test("フッターの後ろに文章が続けばNone", () => {
+    const body = `${footerLines({})}\n\n追記です。`;
+    expect(parseFooterMetadata(body)).toEqual(Option.none());
+  });
+
+  test("フッターの後ろが空白だけなら復元できる", () => {
+    const restored = parseFooterMetadata(`${footerLines({})}\n \n`);
+    expect(Option.isSome(restored)).toBe(true);
+  });
+
+  test("フッターが閉じていなければNone", () => {
+    const body = footerLines({}).replace("\n</details>", "");
     expect(parseFooterMetadata(body)).toEqual(Option.none());
   });
 

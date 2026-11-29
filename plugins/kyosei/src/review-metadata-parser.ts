@@ -2,6 +2,12 @@
  * レビュー本文の末尾に付与されているメタデータフッターをパースして`MetadataSchema`相当の値に復元するモジュール。
  * `review-metadata-footer.mustache`がレンダリングしたブロックを、parser-tsのパーサーコンビネータで読み戻します。
  *
+ * 読むのは本文の末尾にあるブロックだけです。
+ * フッターより前の要約や内部エラーはLLMが書く文章なので、
+ * レビュー対象のPRの内容に誘導されて、フッターと同じ形の文字列を含み得ます。
+ * それを読むとレビューしていないコミットをレビュー済みと偽れるので、
+ * Node.js側が最後に付けたフッターだけを対象にします。
+ *
  * 復元できなくても通常レビューにフォールバックするため、厳密な失敗種別の区別はしません。
  * 失敗時は一律で`Option.none()`を返します。
  */
@@ -20,11 +26,19 @@ const newline = C.char("\n");
 /** 改行直前までの文字列(改行は含まない)。 */
 const restOfLine: P.Parser<C.Char, string> = C.many(C.notChar("\n"));
 
-/** `<details>`ブロックを成立させるために、その手前にある任意のbody本文を読み飛ばす。 */
-const skipUntilDetails: P.Parser<C.Char, string> = pipe(
-  P.manyTill(P.item<C.Char>(), pipe(S.string("<details>"), P.lookAhead)),
-  P.map((chars) => chars.join("")),
-);
+/** フッターのブロックを開始するタグ。 */
+const detailsOpening = "<details>";
+
+/**
+ * 本文の最後の`<details>`から末尾までを切り出す。
+ * フッターは本文の最後に付き、その中に`<details>`は現れないので、
+ * 最後の`<details>`より手前にあるブロックはフッターではない。
+ * `<details>`が無ければ`Option.none`。
+ */
+function sliceLastDetails(body: string): Option.Option<string> {
+  const index = body.lastIndexOf(detailsOpening);
+  return index < 0 ? Option.none() : Option.some(body.slice(index));
+}
 
 /**
  * `[{text}]({url})`形式のMarkdownリンクから表示テキストだけを取り出す。
@@ -139,10 +153,10 @@ const executionLineParser: P.Parser<C.Char, ExecutionInfo> = pipe(
  * `<details>...</details>`ブロックを丸ごと飲み込んで、各フィールドを構造体として返す。
  * フィールドの並び順は`review-metadata-footer.mustache`に固定されているため、
  * パーサーも同じ順で固定的に走査する。
+ * ブロックを閉じた後ろには空白しか認めず、文字が続く本文はパース失敗にする。
  */
 const metadataBlockParser = pipe(
-  skipUntilDetails,
-  P.apSecond(S.string("<details>")),
+  S.string(detailsOpening),
   P.apSecond(newline),
   P.apSecond(S.string("<summary>Review metadata</summary>")),
   P.apSecond(newline),
@@ -155,14 +169,22 @@ const metadataBlockParser = pipe(
   P.bind("claudeCodeVersion", () => labeledLine("Claude Code")),
   P.bind("model", () => labeledLine("Model")),
   P.bind("executionInfo", () => executionLineParser),
+  P.apFirst(newline),
+  P.apFirst(S.string("</details>")),
+  P.apFirst(S.spaces),
+  P.apFirst(P.eof<C.Char>()),
 );
 
 /**
- * フッターメタデータをパースします。
+ * 本文の末尾にあるフッターメタデータをパースします。
  * 復元失敗時は`Option.none`を返し、呼び出し側は通常レビューにフォールバックさせます。
  */
 export function parseFooterMetadata(body: string): Option.Option<typeof MetadataSchema.Type> {
-  const result = metadataBlockParser(stream(body.split(""), 0));
+  const block = sliceLastDetails(body);
+  if (Option.isNone(block)) {
+    return Option.none();
+  }
+  const result = metadataBlockParser(stream(block.value.split(""), 0));
   if (!isRight(result)) {
     return Option.none();
   }
