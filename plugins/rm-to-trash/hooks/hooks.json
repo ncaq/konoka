@@ -6,6 +6,7 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/build",
+            "args": [],
             "timeout": 300
           }
         ]
@@ -19,6 +20,7 @@
             "type": "command",
             "if": "Bash(rm:*)",
             "command": "${CLAUDE_PLUGIN_ROOT}/target/release/rm-to-trash",
+            "args": [],
             "timeout": 10
           }
         ]

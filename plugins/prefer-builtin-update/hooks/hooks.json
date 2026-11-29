@@ -6,6 +6,7 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/build",
+            "args": [],
             "timeout": 300
           }
         ]
@@ -18,6 +19,7 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/target/release/prefer-builtin-update",
+            "args": [],
             "timeout": 10
           }
         ]
