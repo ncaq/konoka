@@ -30,14 +30,19 @@ const incrementalChangeset = Schema.decodeUnknownSync(IncrementalChangesetSchema
   changedLineCount: 1,
 });
 
-const completeReviewInfo: ReviewInfo = {
+const completeCommitLog = {
+  log: "commit feedface\nAuthor: Test User\n",
+  headCommitId: "feedfacefeedfacefeedfacefeedfacefeedface",
+} as const;
+
+const completeReviewInfo = {
   context: {
     output: "github",
     host: "github.com",
     pr: { owner: "test", repo: "repo", prNumber: 1 },
   },
-  changeset: {
-    diff: [
+  diff: (
+    [
       "diff --git a/file.ts b/file.ts",
       "--- a/file.ts",
       "+++ b/file.ts",
@@ -45,10 +50,9 @@ const completeReviewInfo: ReviewInfo = {
       " const question = 6 * 9;",
       "+const answer = 42;",
       "",
-    ].join("\n"),
-    log: "commit feedface\nAuthor: Test User\n",
-    headCommitId: "feedfacefeedfacefeedfacefeedfacefeedface",
-  },
+    ] as const
+  ).join("\n"),
+  commitLog: completeCommitLog,
   conversation: {
     title: "Test PR",
     body: "Body",
@@ -60,11 +64,29 @@ const completeReviewInfo: ReviewInfo = {
   },
   previousReview,
   incrementalChangeset,
-};
+  failures: [],
+} as const satisfies ReviewInfo;
 
 const localReviewInfo = {
   context: { output: "local", baseBranch: "master" },
-  changeset: { diff: "local diff\n", log: "local log\n" },
+  diff: "local diff\n",
+  commitLog: { log: "local log\n" },
+  failures: [],
+} as const satisfies ReviewInfo;
+
+/** GitHub出力で差分とconversationの取得に失敗した状態のレビュー情報です。 */
+const partialReviewInfo = {
+  context: completeReviewInfo.context,
+  commitLog: completeCommitLog,
+  failures: [
+    {
+      keys: ["patch"],
+      message:
+        "UnknownError: An error occurred in Effect.tryPromise\n" +
+        "Caused by: HttpError: Sorry, the diff exceeded the maximum number of files (300).",
+    },
+    { keys: ["conversation"], message: "Error: GraphQL request failed" },
+  ],
 } as const satisfies ReviewInfo;
 
 describe("writeReviewInfoFiles", () => {
@@ -105,8 +127,8 @@ describe("writeReviewInfoFiles", () => {
       expect(path.basename(path.dirname(filePaths.context))).toMatch(/^review-info-/);
       expect(path.isAbsolute(filePaths.context)).toBe(true);
       expect(path.basename(filePaths.context)).toBe("context.json");
-      expect(path.basename(filePaths.patch)).toBe("changeset.patch");
-      expect(path.basename(filePaths.commits)).toBe("commits.log");
+      expect(path.basename(filePaths.patch ?? "")).toBe("changeset.patch");
+      expect(path.basename(filePaths.commits ?? "")).toBe("commits.log");
       expect(path.basename(filePaths.changesetMetadata ?? "")).toBe("changeset-metadata.json");
       expect(path.basename(filePaths.conversation ?? "")).toBe("conversation.json");
       expect(path.basename(filePaths.previousReview ?? "")).toBe("previous-review.json");
@@ -118,7 +140,7 @@ describe("writeReviewInfoFiles", () => {
         completeReviewInfo.context,
       );
       // hunk内の各行にはファイルの行番号が前置されます。
-      expect(yield* fs.readFileString(filePaths.patch)).toBe(
+      expect(yield* fs.readFileString(filePaths.patch ?? "")).toBe(
         [
           "diff --git a/file.ts b/file.ts",
           "--- a/file.ts",
@@ -129,9 +151,9 @@ describe("writeReviewInfoFiles", () => {
           "",
         ].join("\n"),
       );
-      expect(yield* fs.readFileString(filePaths.commits)).toBe(completeReviewInfo.changeset.log);
+      expect(yield* fs.readFileString(filePaths.commits ?? "")).toBe(completeCommitLog.log);
       expect(JSON.parse(yield* fs.readFileString(filePaths.changesetMetadata ?? ""))).toEqual({
-        headCommitId: completeReviewInfo.changeset.headCommitId,
+        headCommitId: completeCommitLog.headCommitId,
       });
       expect(JSON.parse(yield* fs.readFileString(filePaths.conversation ?? ""))).toEqual(
         completeReviewInfo.conversation,
@@ -169,8 +191,33 @@ describe("writeReviewInfoFiles", () => {
       expect(filePaths).not.toHaveProperty("conversation");
       expect(filePaths).not.toHaveProperty("previousReview");
       expect(filePaths).not.toHaveProperty("incrementalChangeset");
-      expect(yield* fs.readFileString(filePaths.patch)).toBe(localReviewInfo.changeset.diff);
-      expect(yield* fs.readFileString(filePaths.commits)).toBe(localReviewInfo.changeset.log);
+      expect(filePaths).not.toHaveProperty("failures");
+      expect(yield* fs.readFileString(filePaths.patch ?? "")).toBe(localReviewInfo.diff);
+      expect(yield* fs.readFileString(filePaths.commits ?? "")).toBe(localReviewInfo.commitLog.log);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("取得に失敗した情報のキーを省き、失敗の内容をfailuresに載せる", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const runtimeDirectory = yield* fs.makeTempDirectoryScoped();
+      const filePaths = yield* writeReviewInfoFiles(partialReviewInfo).pipe(
+        Effect.provideService(
+          ConfigProvider.ConfigProvider,
+          ConfigProvider.fromUnknown({ XDG_RUNTIME_DIR: runtimeDirectory }),
+        ),
+      );
+
+      expect(filePaths).not.toHaveProperty("patch");
+      expect(filePaths).not.toHaveProperty("conversation");
+      expect(filePaths.failures).toEqual(partialReviewInfo.failures);
+      expect(yield* fs.readFileString(filePaths.commits ?? "")).toBe(completeCommitLog.log);
+      expect(path.basename(filePaths.changesetMetadata ?? "")).toBe("changeset-metadata.json");
+      // 取得できなかった情報のファイルは作りません。
+      expect(yield* fs.exists(path.join(path.dirname(filePaths.context), "changeset.patch"))).toBe(
+        false,
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
