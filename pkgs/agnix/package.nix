@@ -4,7 +4,7 @@
   fetchCrate,
 }:
 let
-  version = "0.44.0";
+  version = "0.62.0";
 in
 rustPlatform.buildRustPackage {
   pname = "agnix";
@@ -13,10 +13,10 @@ rustPlatform.buildRustPackage {
   src = fetchCrate {
     pname = "agnix-cli";
     inherit version;
-    hash = "sha256-ULnJMdd48/i8nebM73eOKb3j2Ep5nbxBju3+b96Cy1s=";
+    hash = "sha256-c8XyxO5R8z3gusbqwu0G4ZcwVChIIObtCCLhOCe87tg=";
   };
 
-  cargoHash = "sha256-+ZzDyu/71AWI2eYDGKLN8fwE5fSX7epaZDrZ/ZwPEpg=";
+  cargoHash = "sha256-NXXIo5YKJdFYN6pv81AjHF0K0qfxQ3nJXtpIgvryqzU=";
 
   # crates.ioのソースには統合テスト用のフィクスチャが含まれないためスキップ。
   doCheck = false;

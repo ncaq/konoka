@@ -6,6 +6,7 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/bin/build-kyosei",
+            "args": [],
             "timeout": 300
           }
         ]
@@ -18,6 +19,7 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/bin/build-kyosei",
+            "args": [],
             "timeout": 300
           }
         ]

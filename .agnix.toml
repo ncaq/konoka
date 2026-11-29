@@ -26,3 +26,9 @@ disabled_rules = [
 "VER-001",   # 新しくなって警告が発生したらそれに対応するだけなのでPINする理由がない。
 "XP-SK-001", # Claude Codeの固有機能の使用を許可する。
 ]
+
+[[overrides]]
+paths = ["plugins/commit/skills/commit/SKILL.md"]
+disabled_rules = [
+"CC-SK-006", # Claudeにコミットさせる運用で、manualモードではスキル自身がコミット前に確認を取る。
+]

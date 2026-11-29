@@ -52,7 +52,7 @@ npmを使用します。
 - `pnpm`
 - `pnpx`
 
-# 重要コマンド
+# Commands
 
 ## フォーマット
 
@@ -70,7 +70,7 @@ nix fmt
 Claudeの応答完了時にStopフックで`nix fmt`が自動実行されます。
 ファイルの差分が出ることがあります。
 
-## 統合チェック
+## Checks
 
 nix-fast-buildコマンドで統合チェックを実行できます。
 
