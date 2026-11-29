@@ -142,11 +142,17 @@ URLと同時に指定できます。
 | `manual`     | コミットと投稿のたびに確認を取ります。               |
 
 確認モードを指定しないと`auto`になります。
+`manual`になるのは`manual`だけを明示した場合に限られ、
+`manual`と`auto`の両方を指定した場合も`auto`になります。
+
+URLの他に自然文で追加の依頼を書けます。
+自然文は確認モードの判定には影響しません。
 
 ```text
 /misuzu
 /misuzu manual
 /misuzu auto https://github.com/owner/repo/pull/123
+/misuzu auto https://github.com/owner/repo/pull/123 コメント全部見直してください。
 ```
 
 `auto`が既定なのは、
