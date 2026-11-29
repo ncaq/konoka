@@ -75,6 +75,38 @@ const config: ReturnType<typeof defineConfig> = defineConfig(
           allowExpressions: true, // インラインな関数式にはいちいち要求しません。
         },
       ],
+      // 配列やオブジェクトのリテラルへの型表明を禁止します。
+      // `as const`はこのルールの対象外なので、`as const`か`as const satisfies T`へ誘導します。
+      "@typescript-eslint/consistent-type-assertions": [
+        "error",
+        {
+          assertionStyle: "as",
+          arrayLiteralTypeAssertions: "never",
+          objectLiteralTypeAssertions: "never",
+        },
+      ],
+      // トップレベルの定数の配列やオブジェクトのリテラルには`as const`を要求します。
+      // 可変性が必要な場合など`as const`が適さない場合は理由を書いて無効化してください。
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            ":matches(Program, ExportNamedDeclaration) > VariableDeclaration[kind='const'] > VariableDeclarator:not([id.typeAnnotation]) > :matches(ArrayExpression, ObjectExpression).init",
+          message:
+            "トップレベルの定数の配列やオブジェクトのリテラルには`as const`を付けてください。",
+        },
+        {
+          selector:
+            ":matches(Program, ExportNamedDeclaration) > VariableDeclaration[kind='const'] > VariableDeclarator[id.typeAnnotation] > :matches(ArrayExpression, ObjectExpression).init",
+          message:
+            "トップレベルの定数の配列やオブジェクトのリテラルには型アノテーションではなく`as const satisfies T`を使ってください。",
+        },
+        {
+          selector:
+            ":matches(Program, ExportNamedDeclaration) > VariableDeclaration[kind='const'] > VariableDeclarator > TSSatisfiesExpression.init > :matches(ArrayExpression, ObjectExpression).expression",
+          message: "`satisfies`の前に`as const`を付けてください。",
+        },
+      ],
     },
   },
   {
