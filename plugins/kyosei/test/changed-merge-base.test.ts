@@ -120,7 +120,16 @@ describe("headを変えない差分の起点の変更", () => {
         expect(reviewInfo.failures).toEqual([] as const);
         expect(reviewInfo.previousReview?.event).toBe("APPROVED");
         expect(reviewInfo.previousReview?.metadata.commit).toBe(reviewedCommit);
-        expect(reviewInfo.incrementalChangeset?.status).not.toBe("tree-identical");
+        // 判定できずに通常のレビューに倒れたのではなく、差分の起点のツリーが変わったことを根拠にしています。
+        expect(reviewInfo.incrementalChangeset).toEqual({
+          baseSha: reviewedCommit,
+          headSha: reviewedCommit,
+          baseTreeSha: reviewedTree,
+          headTreeSha: reviewedTree,
+          baseMergeBaseTreeSha: mainTree,
+          headMergeBaseTreeSha: rootTree,
+          status: "diff-present",
+        } as const);
       }),
     );
 
@@ -138,7 +147,15 @@ describe("headを変えない差分の起点の変更", () => {
           expect(reviewInfo.failures).toEqual([] as const);
           expect(reviewInfo.previousReview?.event).toBe("APPROVED");
           expect(reviewInfo.previousReview?.metadata.commit).toBe(reviewedCommit);
-          expect(reviewInfo.incrementalChangeset?.status).not.toBe("tree-identical");
+          expect(reviewInfo.incrementalChangeset).toEqual({
+            baseSha: reviewedCommit,
+            headSha: reviewedCommit,
+            baseTreeSha: reviewedTree,
+            headTreeSha: reviewedTree,
+            baseMergeBaseTreeSha: mainTree,
+            headMergeBaseTreeSha: fixedTree,
+            status: "diff-present",
+          } as const);
         }),
     );
 
@@ -152,7 +169,15 @@ describe("headを変えない差分の起点の変更", () => {
 
         expect(reviewInfo.failures).toEqual([] as const);
         expect(reviewInfo.previousReview?.event).toBe("APPROVED");
-        expect(reviewInfo.incrementalChangeset?.status).toBe("tree-identical");
+        expect(reviewInfo.incrementalChangeset).toEqual({
+          baseSha: reviewedCommit,
+          headSha: reviewedCommit,
+          baseTreeSha: reviewedTree,
+          headTreeSha: reviewedTree,
+          baseMergeBaseTreeSha: mainTree,
+          headMergeBaseTreeSha: mainTree,
+          status: "tree-identical",
+        } as const);
       }),
     );
 
