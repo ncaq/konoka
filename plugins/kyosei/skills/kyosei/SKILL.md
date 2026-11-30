@@ -59,8 +59,10 @@ node ${CLAUDE_PLUGIN_ROOT}/dist/bin/get-review-info.js $ARGUMENTS
 - `previousReview`: このスキルが前回投稿したレビューです。
   今回と同じアカウントで投稿したレビューだけが対象です。
   `event`が前回の判定、`metadata.commit`が前回レビューしたコミットです。
-- `incrementalChangeset`: 前回レビューしたコミットから現在までに、
-  内容の変更があったかを`status`で表します。
+- `incrementalChangeset`: 前回レビューした差分から、
+  レビューする差分が変わったかを`status`で表します。
+  headのコミットが同じでも、差分の起点が変われば差分は変わります。
+  変わったかを判定できなかった場合は`"lookup-failed"`になります。
 - `failures`: 取得に失敗した情報の一覧です。ファイルではなくパスJSONに直接入っています。
   各要素の`keys`は失敗の影響を受けたキー、`message`は失敗の内容です。
   `keys`に挙がったキーは、パスJSONに無ければ取得できておらず、あれば一部が欠けています。
