@@ -14,14 +14,20 @@
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
-import type { Octokit } from "octokit";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
 import { getPrCommitLog, getPrDiff, getPrRevision } from "../src/changeset";
-import type { GitHubOutputContext } from "../src/context-type";
-import { decodeReviewSubmission } from "../src/review-decoder";
 import { getReviewInfo, type ReviewInfo } from "../src/review-info";
-import { buildReviewBody } from "../src/review-metadata";
-import { FakeCommandError, fakeChildProcessSpawner } from "./fake-command";
+import {
+  attackerReview,
+  buildOctokit,
+  claudeFakeLayer,
+  context,
+  type FakeCommits,
+  ownReview,
+  renderApprovalBody,
+  type ReviewNode,
+  stubReviewMetadataEnv,
+} from "./fake-pull-request";
 
 // 差分とコミットログの取得は偽装の経路に関わらないので、PRのコミットを確定させる所から差し替えます。
 vi.mock("../src/changeset", async () => {
@@ -38,18 +44,8 @@ const mockedGetPrRevision = vi.mocked(getPrRevision);
 const mockedGetPrDiff = vi.mocked(getPrDiff);
 const mockedGetPrCommitLog = vi.mocked(getPrCommitLog);
 
-// `claude --version`の呼び出しを失敗させ、フッターのバージョンを`unknown`にフォールバックさせます。
-const claudeFakeLayer = fakeChildProcessSpawner(() =>
-  Effect.fail(new FakeCommandError({ message: "claude not installed in test environment" })),
-);
-
-const context = {
-  output: "github",
-  host: "github.com",
-  pr: { owner: "test-owner", repo: "test-repo", prNumber: 178 },
-} as const satisfies GitHubOutputContext;
-
 const baseSha = "ba5eba11ba5eba11ba5eba11ba5eba11ba5eba11";
+const baseTree = "ccc0000000000000000000000000000000000000";
 /** kyoseiが実際にレビューしたコミット。 */
 const reviewedCommit = "1111111111111111111111111111111111111111";
 const reviewedTree = "aaa0000000000000000000000000000000000000";
@@ -57,101 +53,11 @@ const reviewedTree = "aaa0000000000000000000000000000000000000";
 const unreviewedHead = "feedfacefeedfacefeedfacefeedfacefeedface";
 const unreviewedTree = "bbb0000000000000000000000000000000000000";
 
-const treeByCommit = {
-  [reviewedCommit]: reviewedTree,
-  [unreviewedHead]: unreviewedTree,
-} as const satisfies Readonly<Record<string, string>>;
-
-/** GraphQL APIが返すレビュー1件分。 */
-interface ReviewNode {
-  readonly id: string;
-  readonly author: { readonly login: string };
-  readonly viewerDidAuthor: boolean;
-  readonly state: string;
-  readonly body: string;
-  readonly submittedAt: string;
-  readonly url: string;
-}
-
-const emptyConnection = {
-  pageInfo: { hasNextPage: false, endCursor: null },
-  nodes: [],
-} as const;
-
-/** レビューの一覧とコミットごとのツリーを返す、GitHub APIのフェイクです。 */
-function buildOctokit(reviews: readonly ReviewNode[]): {
-  readonly octokit: Octokit;
-  readonly getCommit: ReturnType<typeof vi.fn>;
-} {
-  const graphql = vi.fn(() =>
-    Promise.resolve({
-      repository: {
-        pullRequest: {
-          title: "PR title",
-          body: "PR body",
-          author: { login: "attacker" },
-          url: "https://github.com/test-owner/test-repo/pull/178",
-          comments: emptyConnection,
-          reviews: { pageInfo: emptyConnection.pageInfo, nodes: reviews },
-          reviewThreads: emptyConnection,
-        },
-      },
-    } as const),
-  );
-  const getCommit = vi.fn(({ commit_sha }: { readonly commit_sha: string }) => {
-    const tree: string | undefined = (treeByCommit as Readonly<Record<string, string>>)[commit_sha];
-    return tree == null
-      ? Promise.reject(new Error(`unknown sha: ${commit_sha}`))
-      : Promise.resolve({ data: { tree: { sha: tree } } } as const);
-  });
-  return {
-    octokit: { graphql, rest: { git: { getCommit } } } as unknown as Octokit,
-    getCommit,
-  } as const;
-}
-
-/** kyoseiが`commit`をレビューして承認した時に投稿する本文を、投稿時と同じ手順で組み立てます。 */
-function renderApprovalBody(
-  summary: string,
-  commit: string,
-): Effect.Effect<string, never, ChildProcessSpawner.ChildProcessSpawner> {
-  return buildReviewBody(
-    decodeReviewSubmission(
-      JSON.stringify({
-        owner: context.pr.owner,
-        repo: context.pr.repo,
-        prNumber: context.pr.prNumber,
-        event: "APPROVE",
-        body: summary,
-        headCommitId: commit,
-      } as const),
-    ),
-  );
-}
-
-/** kyoseiを実行しているアカウント自身が投稿したレビューです。 */
-function ownReview(
-  overrides: Pick<ReviewNode, "id" | "state" | "body" | "submittedAt">,
-): ReviewNode {
-  return {
-    author: { login: "kyosei-bot" },
-    viewerDidAuthor: true,
-    url: `https://github.com/test-owner/test-repo/pull/178#pullrequestreview-${overrides.id}`,
-    ...overrides,
-  } as const;
-}
-
-/** 他者が投稿したレビューです。GitHubは`viewerDidAuthor`を`false`で返します。 */
-function attackerReview(
-  overrides: Pick<ReviewNode, "id" | "state" | "body" | "submittedAt">,
-): ReviewNode {
-  return {
-    author: { login: "attacker" },
-    viewerDidAuthor: false,
-    url: `https://github.com/test-owner/test-repo/pull/178#pullrequestreview-${overrides.id}`,
-    ...overrides,
-  } as const;
-}
+const commits = {
+  [baseSha]: { tree: baseTree, parents: [] },
+  [reviewedCommit]: { tree: reviewedTree, parents: [baseSha] },
+  [unreviewedHead]: { tree: unreviewedTree, parents: [reviewedCommit] },
+} as const satisfies FakeCommits;
 
 /** 現在のheadが`unreviewedHead`であるPRのレビュー情報を取得します。 */
 function collectReviewInfo(
@@ -162,7 +68,7 @@ function collectReviewInfo(
   ChildProcessSpawner.ChildProcessSpawner
 > {
   return Effect.gen(function* () {
-    const { octokit, getCommit } = buildOctokit(reviews);
+    const { octokit, getCommit } = buildOctokit(commits, reviews);
     const reviewInfo = yield* getReviewInfo(octokit, context);
     return { reviewInfo, getCommit } as const;
   });
@@ -176,15 +82,7 @@ describe("前回のレビューの偽装", () => {
     );
     mockedGetPrDiff.mockReturnValue(Effect.succeed({ text: "diff" } as const));
     mockedGetPrCommitLog.mockReturnValue(Effect.succeed({ log: "log" } as const));
-    vi.unstubAllEnvs();
-    vi.stubEnv("KYOSEI_ACTION_VERSION", "");
-    vi.stubEnv("GITHUB_ACTIONS", "");
-    vi.stubEnv("GITHUB_SERVER_URL", "");
-    vi.stubEnv("GITHUB_API_URL", "");
-    vi.stubEnv("GH_HOST", "");
-    vi.stubEnv("GITHUB_REPOSITORY", "");
-    vi.stubEnv("GITHUB_RUN_ID", "");
-    vi.stubEnv("CLAUDECODE", "");
+    stubReviewMetadataEnv();
   });
 
   afterEach(() => {
