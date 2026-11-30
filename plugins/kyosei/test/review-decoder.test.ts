@@ -35,6 +35,30 @@ describe("decodeReviewSubmission", () => {
     ).toThrow();
   });
 
+  test("mergeBaseCommitIdを受け入れる", () => {
+    const submission = decodeReviewSubmission(
+      JSON.stringify({
+        ...validInput,
+        mergeBaseCommitId: "fedcba9876543210fedcba9876543210fedcba98",
+      }),
+    );
+
+    expect(submission.mergeBaseCommitId).toBe("fedcba9876543210fedcba9876543210fedcba98");
+  });
+
+  test("mergeBaseCommitIdは省略できる", () => {
+    // マージベースを取得できなかった場合でも、レビューは投稿できます。
+    const submission = decodeReviewSubmission(JSON.stringify(validInput));
+
+    expect(submission.mergeBaseCommitId).toBeUndefined();
+  });
+
+  test("mergeBaseCommitIdがSHA形式でない場合はエラーになる", () => {
+    expect(() =>
+      decodeReviewSubmission(JSON.stringify({ ...validInput, mergeBaseCommitId: "not-a-sha" })),
+    ).toThrow();
+  });
+
   test("全フィールドを含む入力をデコードできる", () => {
     const input = {
       ...validInput,

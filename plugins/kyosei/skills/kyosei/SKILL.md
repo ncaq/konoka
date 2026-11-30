@@ -50,16 +50,19 @@ node ${CLAUDE_PLUGIN_ROOT}/dist/bin/get-review-info.js $ARGUMENTS
 - `patch`: レビュー対象の差分です。
   hunkの中の各行の先頭に、そのファイル自体の行番号が付いています。
 - `commits`: コミットログです。
-- `changesetMetadata`: `headCommitId`を持ちます。GitHub出力のときだけ存在します。
-  `patch`の差分を取得したのと同じコミットで、レビューの投稿先です。
+- `changesetMetadata`: `headCommitId`と`mergeBaseCommitId`を持ちます。GitHub出力のときだけ存在します。
+  `headCommitId`は`patch`の差分を取得したのと同じコミットで、レビューの投稿先です。
+  `mergeBaseCommitId`は`patch`の差分の起点になったコミットで、取得に失敗した場合はありません。
 - `conversation`: PRのタイトルと本文、PR全体へのコメント(`comments`)、
   レビュー(`reviews`)、インラインのレビュースレッド(`reviewThreads`)です。
   PRが特定できたときだけ存在します。
 - `previousReview`: このスキルが前回投稿したレビューです。
   今回と同じアカウントで投稿したレビューだけが対象です。
   `event`が前回の判定、`metadata.commit`が前回レビューしたコミットです。
-- `incrementalChangeset`: 前回レビューしたコミットから現在までに、
-  内容の変更があったかを`status`で表します。
+- `incrementalChangeset`: 前回レビューした差分から、
+  レビューする差分が変わったかを`status`で表します。
+  headのコミットが同じでも、差分の起点が変われば差分は変わります。
+  変わったかを判定できなかった場合は`"lookup-failed"`になります。
 - `failures`: 取得に失敗した情報の一覧です。ファイルではなくパスJSONに直接入っています。
   各要素の`keys`は失敗の影響を受けたキー、`message`は失敗の内容です。
   `keys`に挙がったキーは、パスJSONに無ければ取得できておらず、あれば一部が欠けています。
@@ -119,8 +122,10 @@ GitHub出力では、`failures`の各要素を後述の`internalErrors`に1件�
 # 変更がない場合の簡易レビュー
 
 `incrementalChangeset`の`status`が`"tree-identical"`の場合は、
-コミットは変わっていても、ツリーの内容が前回レビューしたコミットと同一です。
-コミットメッセージだけの修正や、内容の変わらないrebaseなどが当たります。
+コミットは変わっていても、レビューする差分が前回レビューした時と同一です。
+headのツリーの内容も、差分の起点であるPRのbaseとの共通の祖先のツリーの内容も、
+前回レビューした時と変わっていません。
+コミットメッセージだけの修正や、baseブランチが進んでいない状態での内容の変わらないrebaseなどが当たります。
 
 この場合はレビュースキルを起動せず、前回の判定を引き継ぐレビューを投稿してください。
 同じ内容を繰り返しレビューして使用量を消費しないための分岐です。
@@ -237,6 +242,7 @@ issueやPRに言及するときは、`#26`や`owner/repo#26`のような省略�
   "repo": "hello-world",
   "prNumber": 42,
   "headCommitId": "0123456789abcdef0123456789abcdef01234567",
+  "mergeBaseCommitId": "fedcba9876543210fedcba9876543210fedcba98",
   "event": "REQUEST_CHANGES",
   "body": "レビュー全体の判定と理由",
   "comments": [
@@ -257,6 +263,9 @@ issueやPRに言及するときは、`#26`や`owner/repo#26`のような省略�
 
 - `owner`, `repo`, `prNumber`: `context`の`pr`の値です。
 - `headCommitId`: `changesetMetadata`の`headCommitId`です。
+- `mergeBaseCommitId`: `changesetMetadata`の`mergeBaseCommitId`です。
+  `changesetMetadata`に無ければ省略します。
+  次回のレビューで、レビューする差分が今回と同一かを確かめるために記録されます。
 - `event`: `"APPROVE"`, `"COMMENT"`, `"REQUEST_CHANGES"`のいずれかです。決め方は後述します。
 - `body`: 空にはできません。書き方は後述します。
 - `comments`: インラインコメントの配列です。無ければ空配列にします。

@@ -180,6 +180,33 @@ export function getPrRevision(
 }
 
 /**
+ * `revision`のbaseとheadのマージベースのコミットを取得します。
+ * 差分を取得する時と同じくbaseとheadを`...`で繋いで比較するので、差分の起点になるコミットです。
+ * headが同じでも差分の起点が変われば差分は変わるので、レビューした差分を特定するために記録します。
+ *
+ * 比較APIの2ページ目を取得します。
+ * ページで区切られるのはコミットの一覧だけで、変更されたファイルの一覧は1ページ目にだけ付きます。
+ * 1ページ目には最大300件のファイルのpatchが入るので、マージベースしか使わないのに大きな応答になります。
+ * マージベースはどのページにも入っていて、コミットの数を超えたページでも入っています。
+ */
+export function getPrMergeBase(
+  octokit: Octokit,
+  pr: PrIdentifier,
+  revision: PrRevision,
+): Effect.Effect<string, UnknownError> {
+  return Effect.tryPromise(() =>
+    octokit.rest.repos.compareCommitsWithBasehead({
+      owner: pr.owner,
+      repo: pr.repo,
+      basehead: `${revision.baseSha}...${revision.headSha}`,
+      page: 2,
+      // コミットの一覧も使わないので最小限にします。
+      per_page: 1,
+    } as const),
+  ).pipe(Effect.map((response) => response.data.merge_base_commit.sha));
+}
+
+/**
  * GitHub出力向けにPRの差分をdiff形式で取得します。
  * `revision`のコミットを指定して比較するので、取得している間にPRが更新されても内容は変わりません。
  * baseとheadを`...`で繋ぐ比較は、PRの差分と同じく共通の祖先からheadまでの差分になります。

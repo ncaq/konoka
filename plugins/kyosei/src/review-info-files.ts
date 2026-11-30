@@ -16,7 +16,14 @@ import {
 } from "./review-schema";
 import { ensurePluginWorkDirectory, type UnsafeWorkDirectory } from "./work-directory";
 
-export const ChangesetMetadataSchema = Schema.Struct({ headCommitId: ShaSchema });
+/**
+ * レビューした差分を特定するコミット。
+ * `mergeBaseCommitId`は差分の起点になったコミットで、取得に失敗した場合は省かれます。
+ */
+export const ChangesetMetadataSchema = Schema.Struct({
+  headCommitId: ShaSchema,
+  mergeBaseCommitId: Schema.optionalKey(ShaSchema),
+});
 
 export const PreviousReviewFileSchema = Schema.Struct({
   reviewId: Schema.NonEmptyString,
@@ -24,6 +31,7 @@ export const PreviousReviewFileSchema = Schema.Struct({
   submittedAt: Schema.DateTimeUtcFromString,
   metadata: Schema.Struct({
     commit: ShaSchema,
+    mergeBase: Schema.Union([ShaSchema, UnknownLiteral]),
     pr: PrNumberSchema,
     kyoseiVersion: SemVerSchema,
     kyoseiActionVersion: Schema.Union([SemVerSchema, UnknownLiteral]),
@@ -95,6 +103,7 @@ export function writeReviewInfoFiles(
     const commitLogValue = reviewInfo.commitLog;
     const commits = path.join(workDirectory, "commits.log");
     const headCommitId = reviewInfo.headCommitId;
+    const mergeBaseCommitId = reviewInfo.mergeBaseCommitId;
     const changesetMetadata = path.join(workDirectory, "changeset-metadata.json");
     const conversationValue = reviewInfo.conversation;
     const conversationPath = path.join(workDirectory, "conversation.json");
@@ -114,7 +123,10 @@ export function writeReviewInfoFiles(
         commitLogValue == null ? Effect.void : fs.writeFileString(commits, commitLogValue.log),
         headCommitId == null
           ? Effect.void
-          : encodeJson(ChangesetMetadataSchema, { headCommitId } as const).pipe(
+          : encodeJson(ChangesetMetadataSchema, {
+              headCommitId,
+              ...(mergeBaseCommitId == null ? {} : { mergeBaseCommitId }),
+            } as const).pipe(
               Effect.flatMap((encoded) => fs.writeFileString(changesetMetadata, encoded)),
             ),
         conversationValue == null

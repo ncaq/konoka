@@ -35,6 +35,7 @@ import {
   ReviewSubmissionSchema,
   SemVerOrUnknownSchema,
   SemVerSchema,
+  ShaOrUnknownSchema,
   ShaSchema,
 } from "./review-schema";
 
@@ -43,9 +44,15 @@ import {
  * レンダリング(投稿時)とパース復元(再レビュー時)の両方で同じ型を往復させます。
  * `commit`/`pr`/`kyoseiVersion`は`unknown`フォールバックを設けません。
  * これらが欠落しているフッターは復元失敗扱い(=通常レビューにフォールバック)とします。
+ *
+ * `mergeBase`は、レビューした差分の起点になった、PRのbaseとのマージベースのコミットです。
+ * headが同じでも差分の起点が変われば差分は変わるので、次回のレビューで照合します。
+ * 取得できなかった場合と、記録するようになる前に投稿されたフッターでは`unknown`になり、
+ * 次回のレビューでは判定を引き継ぎません。
  */
 export const MetadataSchema = Schema.Struct({
   commit: ShaSchema,
+  mergeBase: ShaOrUnknownSchema,
   pr: PrNumberSchema,
   kyoseiVersion: SemVerSchema,
   kyoseiActionVersion: SemVerOrUnknownSchema,
@@ -210,7 +217,7 @@ interface LinkedValue {
 
 /**
  * フッターの各項目に対応するリンク付きの値を組み立てます。
- * コミットとPRはレビュー対象リポジトリを指し、
+ * コミットとマージベースとPRはレビュー対象リポジトリを指し、
  * kyosei-actionとClaude Codeはそのバージョンのリリースページを指します。
  * `owner`と`repo`はURLに現れるため、`encodePathSegment`でエスケープしてから組み立てます。
  *
@@ -223,7 +230,10 @@ function buildLinkedValues(
   submission: typeof ReviewSubmissionSchema.Type,
   view: typeof MetadataSchema.Type,
   serverUrl: string,
-): Record<"commitLink" | "prLink" | "kyoseiActionLink" | "claudeCodeLink", LinkedValue> {
+): Record<
+  "commitLink" | "mergeBaseLink" | "prLink" | "kyoseiActionLink" | "claudeCodeLink",
+  LinkedValue
+> {
   const owner = encodePathSegment(submission.owner);
   const repo = encodePathSegment(submission.repo);
   const repositoryUrl = `${serverUrl}/${owner}/${repo}`;
@@ -231,6 +241,13 @@ function buildLinkedValues(
     commitLink: {
       text: view.commit,
       url: toSafeLinkUrl(parseUrl(`${repositoryUrl}/commit/${view.commit}`)),
+    },
+    mergeBaseLink: {
+      text: view.mergeBase,
+      url:
+        view.mergeBase === "unknown"
+          ? undefined
+          : toSafeLinkUrl(parseUrl(`${repositoryUrl}/commit/${view.mergeBase}`)),
     },
     prLink: {
       text: `#${view.pr}`,
@@ -264,6 +281,7 @@ export function buildFooterView(
     return yield* Effect.orDie(
       Schema.decodeUnknownEffect(MetadataSchema)({
         commit: submission.headCommitId,
+        mergeBase: submission.mergeBaseCommitId,
         pr: submission.prNumber,
         kyoseiVersion: pluginManifest.version,
         kyoseiActionVersion: process.env["KYOSEI_ACTION_VERSION"],

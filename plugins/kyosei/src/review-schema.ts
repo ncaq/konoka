@@ -80,6 +80,9 @@ export const ShaSchema = Schema.NonEmptyString.pipe(
   Schema.check(Schema.makeFilter(isSha, { description: "Git SHA (7-40 hex characters)" })),
 );
 
+/** GitのSHA形式、もしくは`"unknown"`。 */
+export const ShaOrUnknownSchema = fallbackToUnknown(ShaSchema);
+
 /** SemVerの形式。`1.2.3`を基本とし、プレリリース・ビルドメタデータも許容。 */
 export const SemVerSchema = Schema.NonEmptyString.pipe(
   Schema.check(
@@ -158,12 +161,15 @@ export const InternalErrorsSchema = Schema.Array(InternalErrorSchema);
 
 /**
  * レビュー投稿の全体の入力スキーマ。
+ * `mergeBaseCommitId`は、レビューした差分の起点になった、PRのbaseとのマージベースのコミットです。
+ * 取得できなかった場合は省かれ、次回のレビューでは判定を引き継ぎません。
  */
 export const ReviewSubmissionSchema = Schema.Struct({
   owner: Schema.NonEmptyString,
   repo: Schema.NonEmptyString,
   prNumber: PrNumberSchema,
   headCommitId: ShaSchema,
+  mergeBaseCommitId: Schema.optionalKey(ShaSchema),
   event: ReviewEventSchema,
   body: Schema.NonEmptyString,
   metadata: Schema.optionalKey(ReviewMetadataInputSchema),

@@ -8,6 +8,7 @@ import {
   getLocalDiff,
   getPrCommitLog,
   getPrDiff,
+  getPrMergeBase,
   getPrRevision,
   PrDiffUnavailable,
   PrUpdatedDuringCollection,
@@ -26,6 +27,7 @@ vi.mock("../src/changeset", async () => {
     getLocalDiff: vi.fn(),
     getLocalCommitLog: vi.fn(),
     getPrRevision: vi.fn(),
+    getPrMergeBase: vi.fn(),
     getPrDiff: vi.fn(),
     getPrCommitLog: vi.fn(),
   } as const;
@@ -57,6 +59,7 @@ vi.mock("../src/incremental-changeset", async () => {
 const mockedGetLocalDiff = vi.mocked(getLocalDiff);
 const mockedGetLocalCommitLog = vi.mocked(getLocalCommitLog);
 const mockedGetPrRevision = vi.mocked(getPrRevision);
+const mockedGetPrMergeBase = vi.mocked(getPrMergeBase);
 const mockedGetPrDiff = vi.mocked(getPrDiff);
 const mockedGetPrCommitLog = vi.mocked(getPrCommitLog);
 const mockedGetConversation = vi.mocked(getConversation);
@@ -70,6 +73,8 @@ const dummyRevision = {
   baseSha: "ba5eba11ba5eba11ba5eba11ba5eba11ba5eba11",
   headSha: "feedfacefeedfacefeedfacefeedfacefeedface",
 } as const;
+/** `dummyRevision`のbaseとheadのマージベース。 */
+const dummyMergeBase = "0123456701234567012345670123456701234567";
 const dummyConversation = {
   title: "PR",
   body: "",
@@ -80,12 +85,13 @@ const dummyConversation = {
   reviewThreads: [],
 } as const;
 
-const dummyPreviousReview = Schema.decodeUnknownSync(PreviousReviewSchema)({
+const previousReviewInput = {
   reviewId: "R1",
   event: "APPROVED",
   submittedAt: "2026-04-01T00:00:00Z",
   metadata: {
     commit: "abcdef1abcdef1abcdef1abcdef1abcdef1abcd1",
+    mergeBase: "7654321076543210765432107654321076543210",
     pr: 1,
     kyoseiVersion: "3.3.0",
     kyoseiActionVersion: "unknown",
@@ -93,6 +99,12 @@ const dummyPreviousReview = Schema.decodeUnknownSync(PreviousReviewSchema)({
     model: "claude-opus-4-7",
     execution: "Claude Code CLI",
   },
+} as const;
+const dummyPreviousReview = Schema.decodeUnknownSync(PreviousReviewSchema)(previousReviewInput);
+/** マージベースを記録するようになる前に投稿されたレビュー。フッターにマージベースの行がありません。 */
+const legacyPreviousReview = Schema.decodeUnknownSync(PreviousReviewSchema)({
+  ...previousReviewInput,
+  metadata: { ...previousReviewInput.metadata, mergeBase: undefined },
 } as const);
 const dummyIncrementalChangeset = Schema.decodeUnknownSync(IncrementalChangesetSchema)({
   baseSha: "abcdef1abcdef1abcdef1abcdef1abcdef1abcd1",
@@ -159,6 +171,7 @@ describe("getReviewInfo", () => {
     mockedGetLocalDiff.mockReturnValue(Effect.succeed(dummyDiff));
     mockedGetLocalCommitLog.mockReturnValue(Effect.succeed(dummyCommitLog));
     mockedGetPrRevision.mockReturnValue(Effect.succeed(dummyRevision));
+    mockedGetPrMergeBase.mockReturnValue(Effect.succeed(dummyMergeBase));
     mockedGetPrDiff.mockReturnValue(Effect.succeed(dummyDiff));
     mockedGetPrCommitLog.mockReturnValue(Effect.succeed(dummyCommitLog));
     mockedGetConversation.mockReturnValue(Effect.succeed(dummyConversation));
@@ -187,7 +200,9 @@ describe("getReviewInfo", () => {
         const reviewInfo = yield* getReviewInfo(dummyOctokit, localContextWithPr);
 
         expect(reviewInfo).not.toHaveProperty("headCommitId");
+        expect(reviewInfo).not.toHaveProperty("mergeBaseCommitId");
         expect(mockedGetPrRevision).not.toHaveBeenCalled();
+        expect(mockedGetPrMergeBase).not.toHaveBeenCalled();
         expect(mockedGetPrDiff).not.toHaveBeenCalled();
         expect(mockedGetPrCommitLog).not.toHaveBeenCalled();
       }),
@@ -230,9 +245,16 @@ describe("getReviewInfo", () => {
         expect(reviewInfo.commitLog).toBe(dummyCommitLog);
         // レビューの投稿先は、差分を取得したのと同じheadのコミットです。
         expect(reviewInfo.headCommitId).toBe(dummyRevision.headSha);
+        // 差分の起点も、差分を取得したのと同じbaseとheadから調べます。
+        expect(reviewInfo.mergeBaseCommitId).toBe(dummyMergeBase);
         expect(reviewInfo.failures).toEqual([] as const);
         expect(mockedGetPrRevision).toHaveBeenCalledTimes(1);
         expect(mockedGetPrRevision).toHaveBeenCalledWith(dummyOctokit, githubContext.pr);
+        expect(mockedGetPrMergeBase).toHaveBeenCalledWith(
+          dummyOctokit,
+          githubContext.pr,
+          dummyRevision,
+        );
         expect(mockedGetPrDiff).toHaveBeenCalledWith(dummyOctokit, githubContext, dummyRevision);
         expect(mockedGetPrCommitLog).toHaveBeenCalledWith(
           dummyOctokit,
@@ -252,11 +274,57 @@ describe("getReviewInfo", () => {
 
         expect(reviewInfo.previousReview).toBe(dummyPreviousReview);
         expect(reviewInfo.incrementalChangeset).toBe(dummyIncrementalChangeset);
+        // 前回のレビューが記録した差分の両端と、今回の差分を取得したのと同じ両端で判定します。
+        // 起点も渡すのは、headのツリーが同じでも差分の起点が変わっていれば、レビューする差分が変わるためです。
         expect(mockedGetIncremental).toHaveBeenCalledWith(
           dummyOctokit,
           githubContext.pr,
-          dummyPreviousReview.metadata.commit,
-          dummyRevision.headSha,
+          {
+            mergeBaseSha: dummyPreviousReview.metadata.mergeBase,
+            headSha: dummyPreviousReview.metadata.commit,
+          },
+          { mergeBaseSha: dummyMergeBase, headSha: dummyRevision.headSha },
+        );
+      }),
+    );
+
+    it.effect("前回のレビューがマージベースを記録していなければ起点を渡さずに判定する", () =>
+      Effect.gen(function* () {
+        // 現在のマージベースで代用すると、差分の起点が変わったことに気付けません。
+        mockedPickPrevious.mockReturnValue(Option.some(legacyPreviousReview));
+
+        yield* getReviewInfo(dummyOctokit, githubContext);
+
+        expect(legacyPreviousReview.metadata.mergeBase).toBe("unknown");
+        expect(mockedGetIncremental).toHaveBeenCalledWith(
+          dummyOctokit,
+          githubContext.pr,
+          { headSha: dummyPreviousReview.metadata.commit },
+          { mergeBaseSha: dummyMergeBase, headSha: dummyRevision.headSha },
+        );
+      }),
+    );
+
+    it.effect("マージベースの取得に失敗してもレビュー情報は返し、起点を渡さずに判定する", () =>
+      Effect.gen(function* () {
+        mockedGetPrMergeBase.mockReturnValue(Effect.fail(tryPromiseFailure("Server Error")));
+        mockedPickPrevious.mockReturnValue(Option.some(dummyPreviousReview));
+
+        const reviewInfo = yield* getReviewInfo(dummyOctokit, githubContext);
+
+        // マージベースが無くてもレビューはできるので、失敗としては記録しません。
+        expect(reviewInfo.diff).toBe(dummyDiff.text);
+        expect(reviewInfo.headCommitId).toBe(dummyRevision.headSha);
+        expect(reviewInfo).not.toHaveProperty("mergeBaseCommitId");
+        expect(reviewInfo.failures).toEqual([] as const);
+        expect(mockedGetIncremental).toHaveBeenCalledWith(
+          dummyOctokit,
+          githubContext.pr,
+          {
+            mergeBaseSha: dummyPreviousReview.metadata.mergeBase,
+            headSha: dummyPreviousReview.metadata.commit,
+          },
+          { headSha: dummyRevision.headSha },
         );
       }),
     );

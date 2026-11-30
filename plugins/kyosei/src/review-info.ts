@@ -15,7 +15,9 @@ import {
   getLocalDiff,
   getPrCommitLog,
   getPrDiff,
+  getPrMergeBase,
   getPrRevision,
+  type PrRevision,
 } from "./changeset";
 import type { GitHubOutputContext, LocalOutputContext, ReviewContext } from "./context-type";
 import type { Conversation } from "./conversation";
@@ -59,6 +61,12 @@ export interface ReviewInfo {
    * GitHub出力時のみ設定されます。
    */
   readonly headCommitId?: string;
+  /**
+   * 差分の起点になった、PRのbaseとheadのマージベースのコミットSHA。
+   * レビューした差分を次回のレビューで特定するために、レビューと一緒に記録します。
+   * GitHub出力時のみ設定され、取得に失敗した場合は省かれます。
+   */
+  readonly mergeBaseCommitId?: string;
   readonly conversation?: Conversation;
   readonly previousReview?: typeof PreviousReviewSchema.Type;
   readonly incrementalChangeset?: typeof IncrementalChangesetSchema.Type;
@@ -87,8 +95,10 @@ function attempt<A, E, R>(
 interface Changeset {
   readonly diff?: Diff;
   readonly commitLog?: CommitLog;
-  /** 差分を取得した時点のPRのheadコミットSHA。GitHub出力時のみ設定されます。 */
-  readonly headCommitId?: string;
+  /** 差分を取得した時点のPRのbaseとheadのコミット。GitHub出力時のみ設定されます。 */
+  readonly revision?: PrRevision;
+  /** `revision`のbaseとheadのマージベースのコミット。取得に失敗した場合は省かれます。 */
+  readonly mergeBaseSha?: string;
   readonly failures: readonly ReviewInfoFailure[];
 }
 
@@ -133,6 +143,10 @@ function getLocalChangeset(
  * レビューは確定させたheadに投稿するので、取得している間にPRが更新されても、
  * レビューした差分と投稿先のコミットが食い違いません。
  * コミットを確定できなければ、差分とコミットログも取得しません。
+ *
+ * 差分の起点になるマージベースも取得します。
+ * 取得に失敗してもレビューはできるので、失敗としては記録せずに省きます。
+ * 省いた場合は、今回も次回も前回の判定を引き継がずに通常のレビューを行います。
  */
 function getGitHubChangeset(
   octokit: Octokit,
@@ -148,16 +162,24 @@ function getGitHubChangeset(
       return { failures: [revisionResult.failure] as const } as const satisfies Changeset;
     }
     const revision = revisionResult.success;
-    const [diffResult, commitLogResult] = yield* Effect.all(
+    const [diffResult, commitLogResult, mergeBaseResult] = yield* Effect.all(
       [
         attempt(getPrDiff(octokit, context, revision), ["patch"] as const),
         attempt(getPrCommitLog(octokit, context, revision), ["commits"] as const),
+        getPrMergeBase(octokit, context.pr, revision).pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning(`failed to get the merge base: ${describeError(error)}`),
+          ),
+          Effect.result,
+        ),
       ] as const,
       { concurrency: "unbounded" } as const,
     );
+    const mergeBaseSha = Result.getOrUndefined(mergeBaseResult);
     return {
       ...summarizeChangeset(diffResult, commitLogResult),
-      headCommitId: revision.headSha,
+      revision,
+      ...(mergeBaseSha == null ? {} : { mergeBaseSha }),
     } as const satisfies Changeset;
   });
 }
@@ -185,7 +207,7 @@ export function getReviewInfo(
       { concurrency: "unbounded" } as const,
     );
 
-    const { diff, commitLog, headCommitId } = changeset;
+    const { diff, commitLog, revision, mergeBaseSha } = changeset;
     const conversation = Result.getOrUndefined(conversationResult);
     const failures = [
       ...changeset.failures,
@@ -195,12 +217,13 @@ export function getReviewInfo(
       context,
       ...(diff == null ? {} : { diff: diff.text }),
       ...(commitLog == null ? {} : { commitLog }),
-      ...(headCommitId == null ? {} : { headCommitId }),
+      ...(revision == null ? {} : { headCommitId: revision.headSha }),
+      ...(mergeBaseSha == null ? {} : { mergeBaseCommitId: mergeBaseSha }),
       ...(conversation == null ? {} : { conversation }),
       failures,
     } as const satisfies ReviewInfo;
 
-    if (pr == null || conversation == null || headCommitId == null) {
+    if (pr == null || conversation == null || revision == null) {
       return reviewInfo;
     }
     const previousReviewOption = pickPreviousKyoseiReview(conversation);
@@ -209,11 +232,20 @@ export function getReviewInfo(
     }
 
     const previousReview = previousReviewOption.value;
+    // 前回のレビューが記録した差分の両端と、今回の差分を取得したのと同じ両端を比べて、
+    // レビューする差分が前回と同一かを確かめます。
+    const reviewedMergeBase = previousReview.metadata.mergeBase;
     const incrementalChangeset = yield* getIncrementalChangeset(
       octokit,
       pr,
-      previousReview.metadata.commit,
-      headCommitId,
+      {
+        headSha: previousReview.metadata.commit,
+        ...(reviewedMergeBase === "unknown" ? {} : { mergeBaseSha: reviewedMergeBase }),
+      } as const,
+      {
+        headSha: revision.headSha,
+        ...(mergeBaseSha == null ? {} : { mergeBaseSha }),
+      } as const,
     );
 
     return { ...reviewInfo, previousReview, incrementalChangeset } as const satisfies ReviewInfo;

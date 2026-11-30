@@ -127,6 +127,42 @@ describe("parseFooterMetadata", () => {
     );
   });
 
+  it.layer(claudeFakeLayer)((it) => {
+    it.effect("マージベースを記録したフッターを往復で復元できる", () =>
+      Effect.gen(function* () {
+        const submission = decodeReviewSubmission(
+          JSON.stringify({ ...baseInput, mergeBaseCommitId: "0fedcba9876543f" }),
+        );
+
+        const body = yield* buildReviewBody(submission);
+        const restored = parseFooterMetadata(body);
+
+        expect(Option.isSome(restored)).toBe(true);
+        if (Option.isSome(restored)) {
+          expect(restored.value.commit).toBe("a214aef83b6ce8f");
+          expect(restored.value.mergeBase).toBe("0fedcba9876543f");
+          expect(restored.value.pr).toBe(178);
+        }
+      }),
+    );
+
+    it.effect("マージベースを取得できなかったフッターはunknownとして往復で復元できる", () =>
+      Effect.gen(function* () {
+        const submission = decodeReviewSubmission(JSON.stringify(baseInput));
+
+        const body = yield* buildReviewBody(submission);
+        const restored = parseFooterMetadata(body);
+
+        expect(body).toContain("- Merge base: unknown\n");
+        expect(Option.isSome(restored)).toBe(true);
+        if (Option.isSome(restored)) {
+          expect(restored.value.commit).toBe("a214aef83b6ce8f");
+          expect(restored.value.mergeBase).toBe("unknown");
+        }
+      }),
+    );
+  });
+
   it.layer(claudeVersionFakeLayer)((it) => {
     it.effect("リリースページリンク付きのフッターを往復で復元できる", () =>
       Effect.gen(function* () {
@@ -218,6 +254,44 @@ describe("parseFooterMetadata", () => {
       expect(restored.value.pr).toBe(178);
       expect(restored.value.kyoseiActionVersion).toBe("2.4.0");
       expect(restored.value.claudeCodeVersion).toBe("2.1.234");
+    }
+  });
+
+  test("マージベースの行が無い過去のフッターも復元でき、マージベースはunknownになる", () => {
+    // `footerLines`は、マージベースを記録するようになる前の形式のフッターを組み立てます。
+    const restored = parseFooterMetadata(footerLines({}));
+
+    expect(Option.isSome(restored)).toBe(true);
+    if (Option.isSome(restored)) {
+      expect(restored.value.commit).toBe("a214aef83b6ce8f");
+      expect(restored.value.mergeBase).toBe("unknown");
+      expect(restored.value.pr).toBe(178);
+    }
+  });
+
+  test("マージベースがSHA形式でなければunknownになる", () => {
+    const body = [
+      "<details>",
+      "<summary>Review metadata</summary>",
+      "",
+      "- Reviewed commit: a214aef83b6ce8f",
+      "- Merge base: not-a-sha",
+      "- PR: #178",
+      "- kyosei: 3.3.0",
+      "- kyosei-action: unknown",
+      "- Claude Code: unknown",
+      "- Model: claude-opus-4-7",
+      "- Execution: Claude Code CLI",
+      "",
+      "</details>",
+    ].join("\n");
+
+    const restored = parseFooterMetadata(body);
+
+    expect(Option.isSome(restored)).toBe(true);
+    if (Option.isSome(restored)) {
+      expect(restored.value.commit).toBe("a214aef83b6ce8f");
+      expect(restored.value.mergeBase).toBe("unknown");
     }
   });
 

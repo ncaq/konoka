@@ -7,6 +7,7 @@ import {
   getLocalDiff,
   getPrCommitLog,
   getPrDiff,
+  getPrMergeBase,
   getPrRevision,
   type PrRevision,
 } from "../src/changeset";
@@ -100,6 +101,51 @@ describe("getPrRevision", () => {
         repo: "test-repo",
         pull_number: 42,
       } as const);
+    }),
+  );
+});
+
+describe("getPrMergeBase", () => {
+  it.effect("差分と同じbaseとheadのコミットを指定してマージベースを取得する", () =>
+    Effect.gen(function* () {
+      const mergeBase = "4444444444444444444444444444444444444444";
+      const octokit = {
+        rest: {
+          repos: {
+            compareCommitsWithBasehead: vi
+              .fn()
+              .mockResolvedValue({ data: { merge_base_commit: { sha: mergeBase } } } as const),
+          },
+        },
+      } as const as unknown as Octokit;
+
+      const result = yield* getPrMergeBase(octokit, githubContext.pr, revision);
+
+      expect(result).toBe(mergeBase);
+      // ファイルの差分が付く1ページ目ではなく、マージベースだけを受け取れる2ページ目を取得します。
+      expect(octokit.rest.repos.compareCommitsWithBasehead).toHaveBeenCalledWith({
+        owner: "test-owner",
+        repo: "test-repo",
+        basehead: `${revision.baseSha}...${revision.headSha}`,
+        page: 2,
+        per_page: 1,
+      } as const);
+    }),
+  );
+
+  it.effect("取得に失敗した場合は失敗する", () =>
+    Effect.gen(function* () {
+      const octokit = {
+        rest: {
+          repos: {
+            compareCommitsWithBasehead: vi.fn().mockRejectedValue(new FakeHttpError("Not Found")),
+          },
+        },
+      } as const as unknown as Octokit;
+
+      const exit = yield* Effect.exit(getPrMergeBase(octokit, githubContext.pr, revision));
+
+      expect(exit._tag).toBe("Failure");
     }),
   );
 });

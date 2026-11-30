@@ -13,6 +13,7 @@ const previousReview = Schema.decodeUnknownSync(PreviousReviewSchema)({
   submittedAt: "2026-08-01T00:00:00Z",
   metadata: {
     commit: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+    mergeBase: "ba5eba11ba5eba11ba5eba11ba5eba11ba5eba11",
     pr: 1,
     kyoseiVersion: "3.5.3",
     kyoseiActionVersion: "unknown",
@@ -32,6 +33,7 @@ const completeCommitLog = {
   log: "commit feedface\nAuthor: Test User\n",
 } as const;
 const headCommitId = "feedfacefeedfacefeedfacefeedfacefeedface" as const;
+const mergeBaseCommitId = "ba5eba11ba5eba11ba5eba11ba5eba11ba5eba11" as const;
 
 const completeReviewInfo = {
   context: {
@@ -52,6 +54,7 @@ const completeReviewInfo = {
   ).join("\n"),
   commitLog: completeCommitLog,
   headCommitId,
+  mergeBaseCommitId,
   conversation: {
     title: "Test PR",
     body: "Body",
@@ -154,6 +157,7 @@ describe("writeReviewInfoFiles", () => {
       expect(yield* fs.readFileString(filePaths.commits ?? "")).toBe(completeCommitLog.log);
       expect(JSON.parse(yield* fs.readFileString(filePaths.changesetMetadata ?? ""))).toEqual({
         headCommitId,
+        mergeBaseCommitId,
       });
       expect(JSON.parse(yield* fs.readFileString(filePaths.conversation ?? ""))).toEqual(
         completeReviewInfo.conversation,
@@ -166,6 +170,7 @@ describe("writeReviewInfoFiles", () => {
       ).toEqual(completeReviewInfo.previousReview);
       expect(JSON.parse(previousReviewFile)).toMatchObject({
         metadata: {
+          mergeBase: mergeBaseCommitId,
           kyoseiActionVersion: "unknown",
           claudeCodeVersion: "unknown",
         },
@@ -214,6 +219,10 @@ describe("writeReviewInfoFiles", () => {
       expect(filePaths.failures).toEqual(partialReviewInfo.failures);
       expect(yield* fs.readFileString(filePaths.commits ?? "")).toBe(completeCommitLog.log);
       expect(path.basename(filePaths.changesetMetadata ?? "")).toBe("changeset-metadata.json");
+      // マージベースを取得できなかった場合は、`mergeBaseCommitId`だけを省きます。
+      expect(JSON.parse(yield* fs.readFileString(filePaths.changesetMetadata ?? ""))).toEqual({
+        headCommitId,
+      });
       // 取得できなかった情報のファイルは作りません。
       expect(yield* fs.exists(path.join(path.dirname(filePaths.context), "changeset.patch"))).toBe(
         false,

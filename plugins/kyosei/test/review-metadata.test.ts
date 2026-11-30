@@ -206,6 +206,35 @@ describe("buildReviewBody", () => {
       }),
     );
 
+    it.effect("マージベースが渡されればコミットページへのリンクになる", () =>
+      Effect.gen(function* () {
+        const submission = decodeReviewSubmission(
+          JSON.stringify({ ...baseInput, mergeBaseCommitId: "0fedcba9876543f" }),
+        );
+
+        const output = yield* buildReviewBody(submission);
+
+        // レビューしたコミットの次の行に並びます。
+        expect(output).toContain(
+          [
+            `- Reviewed commit: [a214aef83b6ce8f](${repositoryUrl}/commit/a214aef83b6ce8f)`,
+            `- Merge base: [0fedcba9876543f](${repositoryUrl}/commit/0fedcba9876543f)`,
+            `- PR: [#178](${repositoryUrl}/pull/178)`,
+          ].join("\n"),
+        );
+      }),
+    );
+
+    it.effect("マージベースが渡されなければunknownをリンクなしで表示する", () =>
+      Effect.gen(function* () {
+        const submission = decodeReviewSubmission(JSON.stringify(baseInput));
+
+        const output = yield* buildReviewBody(submission);
+
+        expect(output).toContain("- Merge base: unknown\n");
+      }),
+    );
+
     it.effect("本体の裸のURLは<URL>で囲まれ、フッターのリンクはそのまま", () =>
       Effect.gen(function* () {
         const submission = decodeReviewSubmission(
