@@ -122,10 +122,12 @@ describe("getPrMergeBase", () => {
       const result = yield* getPrMergeBase(octokit, githubContext.pr, revision);
 
       expect(result).toBe(mergeBase);
+      // ファイルの差分が付く1ページ目ではなく、マージベースだけを受け取れる2ページ目を取得します。
       expect(octokit.rest.repos.compareCommitsWithBasehead).toHaveBeenCalledWith({
         owner: "test-owner",
         repo: "test-repo",
         basehead: `${revision.baseSha}...${revision.headSha}`,
+        page: 2,
         per_page: 1,
       } as const);
     }),
