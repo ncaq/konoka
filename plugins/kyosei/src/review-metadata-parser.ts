@@ -14,6 +14,7 @@
 
 import { Option, Schema } from "effect";
 import { isRight } from "fp-ts/Either";
+import { toUndefined } from "fp-ts/Option";
 import { pipe } from "fp-ts/function";
 import * as P from "parser-ts/Parser";
 import { stream } from "parser-ts/Stream";
@@ -163,6 +164,8 @@ const metadataBlockParser = pipe(
   P.apSecond(newline),
   P.apSecond(labeledLine("Reviewed commit")),
   P.bindTo("commit"),
+  // マージベースを記録するようになる前に投稿されたフッターには、この行がありません。
+  P.bind("mergeBase", () => P.optional(labeledLine("Merge base"))),
   P.bind("pr", () => prLine),
   P.bind("kyoseiVersion", () => labeledLine("kyosei")),
   P.bind("kyoseiActionVersion", () => labeledLine("kyosei-action")),
@@ -190,6 +193,7 @@ export function parseFooterMetadata(body: string): Option.Option<typeof Metadata
   }
   const {
     commit,
+    mergeBase,
     pr,
     kyoseiVersion,
     kyoseiActionVersion,
@@ -199,6 +203,8 @@ export function parseFooterMetadata(body: string): Option.Option<typeof Metadata
   } = result.right.value;
   return Schema.decodeUnknownOption(MetadataSchema)({
     commit,
+    // 行が無い場合は`undefined`にして、スキーマに`unknown`へ正規化させます。
+    mergeBase: toUndefined(mergeBase),
     pr,
     kyoseiVersion,
     kyoseiActionVersion,

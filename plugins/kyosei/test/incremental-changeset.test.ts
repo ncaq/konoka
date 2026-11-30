@@ -2,24 +2,31 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import type { Octokit } from "octokit";
 import { describe, expect, vi } from "vitest";
-import type { PrRevision } from "../src/changeset";
 import type { PrIdentifier } from "../src/context-type";
-import { getIncrementalChangeset } from "../src/incremental-changeset";
+import { type DiffEndpoints, getIncrementalChangeset } from "../src/incremental-changeset";
 
 const target = {
   owner: "test-owner",
   repo: "test-repo",
   prNumber: 42,
 } as const satisfies PrIdentifier;
-/** PRの現在のbaseのコミット。 */
-const prBaseSha = "ba5eba11ba5eba11ba5eba11ba5eba11ba5eba11";
 /** 前回レビューしたコミット。 */
 const reviewedSha = "abcdef1abcdef1abcdef1abcdef1abcdef1abcd";
+/** 前回レビューした時のマージベースのコミット。 */
+const reviewedMergeBaseSha = "ba5eba11ba5eba11ba5eba11ba5eba11ba5e0001";
+/** 現在のheadのコミット。 */
 const headSha = "1234567123456712345671234567123456712345";
-const revision = { baseSha: prBaseSha, headSha } as const satisfies PrRevision;
+/** 現在のマージベースのコミット。前回レビューした時とは別のコミットです。 */
+const headMergeBaseSha = "ba5eba11ba5eba11ba5eba11ba5eba11ba5e0002";
 
-const reviewedBasehead = `${prBaseSha}...${reviewedSha}`;
-const headBasehead = `${prBaseSha}...${headSha}`;
+const reviewed = {
+  mergeBaseSha: reviewedMergeBaseSha,
+  headSha: reviewedSha,
+} as const satisfies DiffEndpoints;
+const current = {
+  mergeBaseSha: headMergeBaseSha,
+  headSha,
+} as const satisfies DiffEndpoints;
 
 function buildOctokit(overrides: {
   readonly reviewedTreeSha: string;
@@ -27,11 +34,12 @@ function buildOctokit(overrides: {
   readonly reviewedMergeBaseTreeSha?: string;
   readonly headMergeBaseTreeSha?: string;
   readonly failGetCommit?: boolean;
-  readonly failCompare?: boolean;
 }): Octokit {
   const treeBySha: Record<string, string | undefined> = {
     [reviewedSha]: overrides.reviewedTreeSha,
     [headSha]: overrides.headTreeSha,
+    [reviewedMergeBaseSha]: overrides.reviewedMergeBaseTreeSha,
+    [headMergeBaseSha]: overrides.headMergeBaseTreeSha,
   };
   const getCommit = vi.fn(({ commit_sha }: { commit_sha: string }) => {
     if (overrides.failGetCommit === true) {
@@ -43,37 +51,10 @@ function buildOctokit(overrides: {
     }
     return Promise.resolve({ data: { tree: { sha } } });
   });
-  // マージベースのコミットのSHAは、前回レビューしたコミットとheadで常に別のものを返します。
-  // コミットが違ってもツリーが同じなら差分は変わらないので、ツリーで比べていることを確かめるためです。
-  const mergeBaseByBasehead: Record<string, { sha: string; tree: string | undefined } | undefined> =
-    {
-      [reviewedBasehead]: {
-        sha: "0000000000000000000000000000000000000001",
-        tree: overrides.reviewedMergeBaseTreeSha,
-      },
-      [headBasehead]: {
-        sha: "0000000000000000000000000000000000000002",
-        tree: overrides.headMergeBaseTreeSha,
-      },
-    };
-  // 比較APIから使ってよいのはマージベースだけです。
-  // PRのbaseとの比較以外は失敗させて、前回レビューしたコミットとheadを直接比べたら気付けるようにします。
-  // 差分は常に空で返して、差分が空であることを根拠に同一と判定していたら気付けるようにします。
-  const compareCommitsWithBasehead = vi.fn(({ basehead }: { basehead: string }) => {
-    if (overrides.failCompare === true) {
-      return Promise.reject(new Error("compareCommitsWithBasehead failed"));
-    }
-    const mergeBase = mergeBaseByBasehead[basehead];
-    if (mergeBase?.tree == null) {
-      return Promise.reject(new Error(`unexpected basehead: ${basehead}`));
-    }
-    return Promise.resolve({
-      data: {
-        merge_base_commit: { sha: mergeBase.sha, commit: { tree: { sha: mergeBase.tree } } },
-        files: [],
-      },
-    });
-  });
+  // 比較APIの結果は判定に使わないので、呼ばれたら失敗させて気付けるようにします。
+  const compareCommitsWithBasehead = vi.fn(() =>
+    Promise.reject(new Error("compareCommitsWithBasehead must not be used")),
+  );
   return {
     rest: {
       git: { getCommit },
@@ -85,6 +66,7 @@ function buildOctokit(overrides: {
 describe("getIncrementalChangeset", () => {
   it.effect("headのツリーもマージベースのツリーも一致するなら tree-identical", () =>
     Effect.gen(function* () {
+      // マージベースのコミットが違っても、ツリーが同じなら差分は変わりません。
       const octokit = buildOctokit({
         reviewedTreeSha: "aaa0000000000000000000000000000000000000",
         headTreeSha: "aaa0000000000000000000000000000000000000",
@@ -92,7 +74,7 @@ describe("getIncrementalChangeset", () => {
         headMergeBaseTreeSha: "ddd3000000000000000000000000000000000000",
       });
 
-      const result = yield* getIncrementalChangeset(octokit, target, reviewedSha, revision);
+      const result = yield* getIncrementalChangeset(octokit, target, reviewed, current);
 
       expect(result).toEqual({
         baseSha: reviewedSha,
@@ -115,7 +97,7 @@ describe("getIncrementalChangeset", () => {
         headTreeSha: "ccc2000000000000000000000000000000000000",
       });
 
-      const result = yield* getIncrementalChangeset(octokit, target, reviewedSha, revision);
+      const result = yield* getIncrementalChangeset(octokit, target, reviewed, current);
 
       expect(result).toEqual({
         baseSha: reviewedSha,
@@ -127,24 +109,39 @@ describe("getIncrementalChangeset", () => {
     }),
   );
 
-  it.effect("headのツリーが異なれば比較APIを使わずに判定する", () =>
+  it.effect("headのツリーが異なればマージベースを調べずに判定する", () =>
     Effect.gen(function* () {
       const octokit = buildOctokit({
         reviewedTreeSha: "bbb1000000000000000000000000000000000000",
         headTreeSha: "ccc2000000000000000000000000000000000000",
       });
 
-      yield* getIncrementalChangeset(octokit, target, reviewedSha, revision);
+      yield* getIncrementalChangeset(octokit, target, reviewed, current);
+
+      expect(octokit.rest.git.getCommit).toHaveBeenCalledTimes(2);
+    }),
+  );
+
+  it.effect("比較APIを使わずに判定する", () =>
+    Effect.gen(function* () {
+      const octokit = buildOctokit({
+        reviewedTreeSha: "aaa0000000000000000000000000000000000000",
+        headTreeSha: "aaa0000000000000000000000000000000000000",
+        reviewedMergeBaseTreeSha: "ddd3000000000000000000000000000000000000",
+        headMergeBaseTreeSha: "ddd3000000000000000000000000000000000000",
+      });
+
+      yield* getIncrementalChangeset(octokit, target, reviewed, current);
 
       expect(octokit.rest.repos.compareCommitsWithBasehead).not.toHaveBeenCalled();
-      expect(octokit.rest.git.getCommit).toHaveBeenCalledTimes(2);
+      expect(octokit.rest.git.getCommit).toHaveBeenCalledTimes(4);
     }),
   );
 
   it.effect("headのツリーが一致してもマージベースのツリーが異なれば diff-present", () =>
     Effect.gen(function* () {
-      // baseブランチに入った変更を取り消す形で、親だけを新しいbaseに変えたコミットが当たります。
-      // headのツリーは同じでも、レビューする差分には取り消しが加わっています。
+      // 親だけを新しいbaseに変えたコミットや、PRのbaseの付け替えが当たります。
+      // headのツリーは同じでも、差分の起点が変わっているので、レビューする差分は変わっています。
       const octokit = buildOctokit({
         reviewedTreeSha: "aaa0000000000000000000000000000000000000",
         headTreeSha: "aaa0000000000000000000000000000000000000",
@@ -152,7 +149,7 @@ describe("getIncrementalChangeset", () => {
         headMergeBaseTreeSha: "eee4000000000000000000000000000000000000",
       });
 
-      const result = yield* getIncrementalChangeset(octokit, target, reviewedSha, revision);
+      const result = yield* getIncrementalChangeset(octokit, target, reviewed, current);
 
       expect(result).toEqual({
         baseSha: reviewedSha,
@@ -166,33 +163,75 @@ describe("getIncrementalChangeset", () => {
     }),
   );
 
-  it.effect("マージベースはPRのbaseとそれぞれのコミットを比べて調べる", () =>
+  it.effect("headのコミットが同じでもマージベースのツリーが異なれば diff-present", () =>
+    Effect.gen(function* () {
+      // headを変えないままPRのbaseを付け替えた場合が当たります。
+      const octokit = buildOctokit({
+        reviewedTreeSha: "aaa0000000000000000000000000000000000000",
+        headTreeSha: "aaa0000000000000000000000000000000000000",
+        reviewedMergeBaseTreeSha: "ddd3000000000000000000000000000000000000",
+        headMergeBaseTreeSha: "eee4000000000000000000000000000000000000",
+      });
+
+      const result = yield* getIncrementalChangeset(octokit, target, reviewed, {
+        mergeBaseSha: headMergeBaseSha,
+        headSha: reviewedSha,
+      });
+
+      expect(result.status).toBe("diff-present");
+    }),
+  );
+
+  it.effect("前回のレビューがマージベースを記録していなければ lookup-failed", () =>
+    Effect.gen(function* () {
+      // 差分の起点が変わっていないことを確かめられないまま、
+      // headのツリーが同じことだけを根拠に判定を引き継ぎません。
+      const octokit = buildOctokit({
+        reviewedTreeSha: "aaa0000000000000000000000000000000000000",
+        headTreeSha: "aaa0000000000000000000000000000000000000",
+        headMergeBaseTreeSha: "ddd3000000000000000000000000000000000000",
+      });
+
+      const result = yield* getIncrementalChangeset(
+        octokit,
+        target,
+        { headSha: reviewedSha },
+        current,
+      );
+
+      expect(result).toEqual({ baseSha: reviewedSha, headSha, status: "lookup-failed" });
+    }),
+  );
+
+  it.effect("現在のマージベースが分からなければ lookup-failed", () =>
     Effect.gen(function* () {
       const octokit = buildOctokit({
         reviewedTreeSha: "aaa0000000000000000000000000000000000000",
         headTreeSha: "aaa0000000000000000000000000000000000000",
         reviewedMergeBaseTreeSha: "ddd3000000000000000000000000000000000000",
-        headMergeBaseTreeSha: "ddd3000000000000000000000000000000000000",
       });
 
-      yield* getIncrementalChangeset(octokit, target, reviewedSha, revision);
+      const result = yield* getIncrementalChangeset(octokit, target, reviewed, { headSha });
 
-      const compare = octokit.rest.repos.compareCommitsWithBasehead;
-      expect(compare).toHaveBeenCalledTimes(2);
-      expect(compare).toHaveBeenCalledWith(
-        expect.objectContaining({
-          owner: target.owner,
-          repo: target.repo,
-          basehead: reviewedBasehead,
-        }),
+      expect(result).toEqual({ baseSha: reviewedSha, headSha, status: "lookup-failed" });
+    }),
+  );
+
+  it.effect("マージベースが分からなくてもheadのツリーが異なれば diff-present", () =>
+    Effect.gen(function* () {
+      const octokit = buildOctokit({
+        reviewedTreeSha: "bbb1000000000000000000000000000000000000",
+        headTreeSha: "ccc2000000000000000000000000000000000000",
+      });
+
+      const result = yield* getIncrementalChangeset(
+        octokit,
+        target,
+        { headSha: reviewedSha },
+        { headSha },
       );
-      expect(compare).toHaveBeenCalledWith(
-        expect.objectContaining({
-          owner: target.owner,
-          repo: target.repo,
-          basehead: headBasehead,
-        }),
-      );
+
+      expect(result.status).toBe("diff-present");
     }),
   );
 
@@ -204,24 +243,22 @@ describe("getIncrementalChangeset", () => {
         failGetCommit: true,
       });
 
-      const result = yield* getIncrementalChangeset(octokit, target, reviewedSha, revision);
+      const result = yield* getIncrementalChangeset(octokit, target, reviewed, current);
 
       expect(result).toEqual({ baseSha: reviewedSha, headSha, status: "lookup-failed" });
     }),
   );
 
-  it.effect("マージベースの取得に失敗したら lookup-failed", () =>
+  it.effect("マージベースのコミットを取得できなければ lookup-failed", () =>
     Effect.gen(function* () {
-      // マージベースを確かめられないまま、headのツリーが同じことだけを根拠に判定を引き継ぎません。
+      // 前回レビューした時のマージベースがforce pushで消えた場合などが当たります。
       const octokit = buildOctokit({
         reviewedTreeSha: "aaa0000000000000000000000000000000000000",
         headTreeSha: "aaa0000000000000000000000000000000000000",
-        reviewedMergeBaseTreeSha: "ddd3000000000000000000000000000000000000",
         headMergeBaseTreeSha: "ddd3000000000000000000000000000000000000",
-        failCompare: true,
       });
 
-      const result = yield* getIncrementalChangeset(octokit, target, reviewedSha, revision);
+      const result = yield* getIncrementalChangeset(octokit, target, reviewed, current);
 
       expect(result).toEqual({ baseSha: reviewedSha, headSha, status: "lookup-failed" });
     }),

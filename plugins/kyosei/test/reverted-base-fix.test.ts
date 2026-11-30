@@ -69,13 +69,16 @@ const commits = {
   [amendedHead]: { tree: reviewedTree, parents: [vulnerableBase] },
 } as const satisfies FakeCommits;
 
-/** `reviewedCommit`を承認した後に、PRが`revision`の状態になった時のレビュー情報を取得します。 */
+/**
+ * PRのbaseが`vulnerableBase`の時に`reviewedCommit`を承認した後で、
+ * PRが`revision`の状態になった時のレビュー情報を取得します。
+ */
 function collectReviewInfo(
   revision: PrRevision,
 ): Effect.Effect<ReviewInfo, never, ChildProcessSpawner.ChildProcessSpawner> {
   return Effect.gen(function* () {
     mockedGetPrRevision.mockReturnValue(Effect.succeed(revision));
-    const approvalBody = yield* renderApprovalBody("LGTM", reviewedCommit);
+    const approvalBody = yield* renderApprovalBody("LGTM", reviewedCommit, vulnerableBase);
     const { octokit } = buildOctokit(commits, [
       ownReview({
         id: "own",

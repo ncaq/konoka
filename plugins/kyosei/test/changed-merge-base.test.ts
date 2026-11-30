@@ -3,9 +3,9 @@
  *
  * レビューするのは、PRのbaseとの共通の祖先からheadまでの差分です。
  * headのコミットが前回レビューした時と同じでも、共通の祖先が変われば差分は変わります。
- * 前回レビューした時の共通の祖先はどこにも記録していないので、
- * 前回レビューしたコミットの共通の祖先も、現在のPRのbaseから調べています。
- * headが同じなら同じ共通の祖先になるので、差分が変わったことに気付けません。
+ * 前回レビューしたコミットの共通の祖先を現在のPRのbaseから調べ直すと、
+ * headが同じなら現在と同じ共通の祖先になるので、差分が変わったことに気付けません。
+ * そのため、レビューした時の共通の祖先をレビューのフッターに記録して、それと照合します。
  *
  * PRのbaseの読み取り、前回のレビューの抽出、ツリーと共通の祖先の比較を実物のまま繋いで、
  * スキルが簡易レビューへ分岐する根拠になる`incrementalChangeset`を検査します。
@@ -72,13 +72,16 @@ const commits = {
 /**
  * PRのbaseが`mainBase`の時に`reviewedCommit`を承認した後で、
  * PRが`revision`の状態になった時のレビュー情報を取得します。
+ * `recorded.mergeBase`は承認したレビューのフッターに記録されている共通の祖先です。
+ * 空のオブジェクトを渡すと、記録するようになる前に投稿されたレビューと同じく、記録の無いフッターになります。
  */
 function collectReviewInfo(
   revision: PrRevision,
+  recorded: { readonly mergeBase?: string } = { mergeBase: mainBase },
 ): Effect.Effect<ReviewInfo, never, ChildProcessSpawner.ChildProcessSpawner> {
   return Effect.gen(function* () {
     mockedGetPrRevision.mockReturnValue(Effect.succeed(revision));
-    const approvalBody = yield* renderApprovalBody("LGTM", reviewedCommit);
+    const approvalBody = yield* renderApprovalBody("LGTM", reviewedCommit, recorded.mergeBase);
     const { octokit } = buildOctokit(commits, [
       ownReview({
         id: "own",
@@ -151,6 +154,27 @@ describe("headを変えない差分の起点の変更", () => {
         expect(reviewInfo.previousReview?.event).toBe("APPROVED");
         expect(reviewInfo.incrementalChangeset?.status).toBe("tree-identical");
       }),
+    );
+
+    it.effect(
+      "共通の祖先を記録していないレビューからは、何も変わっていなくても判定を引き継がない",
+      () =>
+        Effect.gen(function* () {
+          // 記録が無いと、差分の起点が変わっていないことを確かめられません。
+          const reviewInfo = yield* collectReviewInfo(
+            { baseSha: mainBase, headSha: reviewedCommit } as const,
+            {} as const,
+          );
+
+          expect(reviewInfo.failures).toEqual([] as const);
+          expect(reviewInfo.previousReview?.event).toBe("APPROVED");
+          expect(reviewInfo.previousReview?.metadata.mergeBase).toBe("unknown");
+          expect(reviewInfo.incrementalChangeset).toEqual({
+            baseSha: reviewedCommit,
+            headSha: reviewedCommit,
+            status: "lookup-failed",
+          } as const);
+        }),
     );
   });
 });

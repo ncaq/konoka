@@ -134,10 +134,15 @@ export function buildOctokit(
   } as const;
 }
 
-/** kyoseiが`commit`をレビューして承認した時に投稿する本文を、投稿時と同じ手順で組み立てます。 */
+/**
+ * kyoseiが`commit`をレビューして承認した時に投稿する本文を、投稿時と同じ手順で組み立てます。
+ * `mergeBase`は、レビューした差分の起点になったコミットです。
+ * 省くと、マージベースを取得できなかった時と同じく、フッターには`unknown`と書かれます。
+ */
 export function renderApprovalBody(
   summary: string,
   commit: string,
+  mergeBase?: string,
 ): Effect.Effect<string, never, ChildProcessSpawner.ChildProcessSpawner> {
   return buildReviewBody(
     decodeReviewSubmission(
@@ -148,6 +153,7 @@ export function renderApprovalBody(
         event: "APPROVE",
         body: summary,
         headCommitId: commit,
+        ...(mergeBase == null ? {} : { mergeBaseCommitId: mergeBase }),
       } as const),
     ),
   );
