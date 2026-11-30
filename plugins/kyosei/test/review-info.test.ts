@@ -252,11 +252,13 @@ describe("getReviewInfo", () => {
 
         expect(reviewInfo.previousReview).toBe(dummyPreviousReview);
         expect(reviewInfo.incrementalChangeset).toBe(dummyIncrementalChangeset);
+        // 差分を取得したのと同じPRのbaseとheadで判定します。
+        // baseも渡すのは、headのツリーが同じでも差分の起点が変わっていれば、レビューする差分が変わるためです。
         expect(mockedGetIncremental).toHaveBeenCalledWith(
           dummyOctokit,
           githubContext.pr,
           dummyPreviousReview.metadata.commit,
-          dummyRevision.headSha,
+          dummyRevision,
         );
       }),
     );

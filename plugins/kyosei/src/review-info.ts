@@ -16,6 +16,7 @@ import {
   getPrCommitLog,
   getPrDiff,
   getPrRevision,
+  type PrRevision,
 } from "./changeset";
 import type { GitHubOutputContext, LocalOutputContext, ReviewContext } from "./context-type";
 import type { Conversation } from "./conversation";
@@ -87,8 +88,8 @@ function attempt<A, E, R>(
 interface Changeset {
   readonly diff?: Diff;
   readonly commitLog?: CommitLog;
-  /** 差分を取得した時点のPRのheadコミットSHA。GitHub出力時のみ設定されます。 */
-  readonly headCommitId?: string;
+  /** 差分を取得した時点のPRのbaseとheadのコミット。GitHub出力時のみ設定されます。 */
+  readonly revision?: PrRevision;
   readonly failures: readonly ReviewInfoFailure[];
 }
 
@@ -157,7 +158,7 @@ function getGitHubChangeset(
     );
     return {
       ...summarizeChangeset(diffResult, commitLogResult),
-      headCommitId: revision.headSha,
+      revision,
     } as const satisfies Changeset;
   });
 }
@@ -185,7 +186,7 @@ export function getReviewInfo(
       { concurrency: "unbounded" } as const,
     );
 
-    const { diff, commitLog, headCommitId } = changeset;
+    const { diff, commitLog, revision } = changeset;
     const conversation = Result.getOrUndefined(conversationResult);
     const failures = [
       ...changeset.failures,
@@ -195,12 +196,12 @@ export function getReviewInfo(
       context,
       ...(diff == null ? {} : { diff: diff.text }),
       ...(commitLog == null ? {} : { commitLog }),
-      ...(headCommitId == null ? {} : { headCommitId }),
+      ...(revision == null ? {} : { headCommitId: revision.headSha }),
       ...(conversation == null ? {} : { conversation }),
       failures,
     } as const satisfies ReviewInfo;
 
-    if (pr == null || conversation == null || headCommitId == null) {
+    if (pr == null || conversation == null || revision == null) {
       return reviewInfo;
     }
     const previousReviewOption = pickPreviousKyoseiReview(conversation);
@@ -209,11 +210,12 @@ export function getReviewInfo(
     }
 
     const previousReview = previousReviewOption.value;
+    // 差分を取得したのと同じbaseとheadで判定して、レビューする差分が前回と同一かを確かめます。
     const incrementalChangeset = yield* getIncrementalChangeset(
       octokit,
       pr,
       previousReview.metadata.commit,
-      headCommitId,
+      revision,
     );
 
     return { ...reviewInfo, previousReview, incrementalChangeset } as const satisfies ReviewInfo;
