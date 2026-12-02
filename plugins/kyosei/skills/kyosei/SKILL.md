@@ -10,17 +10,14 @@ allowed-tools: >-
   Glob,
   Grep,
   Read,
-  Skill(kyosei:code-quality-reviewer),
   Skill(kyosei:dependency-reviewer),
-  Skill(kyosei:documentation-reviewer),
-  Skill(kyosei:performance-reviewer),
-  Skill(kyosei:security-reviewer),
-  Skill(kyosei:test-reviewer)
+  Skill(kyosei:general-reviewer),
+  Skill(kyosei:security-reviewer)
 ---
 
 PRまたはローカルの変更をレビューします。
 補助コマンドでレビュー情報を取得し、
-観点別のレビュースキルに並列で問題を探させ、
+レビュースキルに並列で問題を探させ、
 返ってきた指摘を検証して選別してから、
 GitHubのPRへ投稿するかターミナルに出力します。
 
@@ -142,22 +139,19 @@ headのツリーの内容も、差分の起点であるPRのbaseとの共通の�
 
 # レビュースキルの起動
 
-以下の6つのレビュースキルを、`Skill`ツールで1つの応答の中から全て同時に起動してください。
+以下のレビュースキルを、`Skill`ツールで1つの応答の中から全て同時に起動してください。
 スキル名にはプラグイン名を含む完全修飾名を指定します。
 
-- [kyosei:code-quality-reviewer](../code-quality-reviewer/SKILL.md): 正しさと保守性
-- [kyosei:dependency-reviewer](../dependency-reviewer/SKILL.md): 依存関係の変更
-- [kyosei:documentation-reviewer](../documentation-reviewer/SKILL.md): ドキュメントと実装の整合
-- [kyosei:performance-reviewer](../performance-reviewer/SKILL.md): 性能
+- [kyosei:general-reviewer](../general-reviewer/SKILL.md): 正しさと保守性、性能、テスト、ドキュメント
 - [kyosei:security-reviewer](../security-reviewer/SKILL.md): セキュリティ
-- [kyosei:test-reviewer](../test-reviewer/SKILL.md): テスト
+- [kyosei:dependency-reviewer](../dependency-reviewer/SKILL.md): 依存関係の変更
 
 各スキルの`args`にはパスJSONを加工せずに渡します。
 レビュースキルは独立したサブエージェントとして動き、この会話を見られないので、
 パスJSONが唯一の入力になります。
 
 レビュースキルの結果は、完了通知として後から届く環境と、呼び出しの場で返る環境があります。
-どちらの場合も、6つ全ての結果が揃ってから次へ進んでください。
+どちらの場合も、全ての結果が揃ってから次へ進んでください。
 失敗したレビュースキルがあれば残りの結果で続行し、後述の`internalErrors`に記録します。
 
 # 指摘の検証と選別
