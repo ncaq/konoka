@@ -1,8 +1,9 @@
 # proofreading-ja
 
-Fix typos, grammar, readability, and notation consistency in Japanese text. Use when the user wants to proofread or edit Japanese text.
+Fix typos, grammar, readability, and notation consistency in Japanese text, and provide notation rules for writing Japanese text. Use when the user wants to proofread or edit Japanese text.
 
 日本語文章の校正・推敲を行うClaude Codeプラグインです。
+日本語の文章を書く時に従う表記の規則も提供します。
 
 - 誤字脱字
 - 文法・表現
@@ -41,6 +42,20 @@ Claude Codeで以下を実行します。
 
 Claude Codeで`/proofreading-ja`スキルを呼び出してください。
 校正する対象は、スキルの引数や会話の中で指定できます。
+
+## 表記の規則のスキル(背景知識)
+
+日本語の文章を書く時と校正する時に従う表記の規則を、スキルとして提供します。
+Claudeが関連するコンテキストを検出すると自動的に参照するため、
+ユーザが明示的に呼び出す必要はありません。
+
+`/proofreading-ja`スキルの校正のほかに、
+[commitプラグイン](../commit/README.md)のcommit-styleスキルからも参照されます。
+コミットメッセージやPRを書く時にも、同じ規則が適用されます。
+
+| スキル                | 内容                                                                    |
+| --------------------- | ----------------------------------------------------------------------- |
+| `katakana-long-vowel` | カタカナ語の語尾の長音を、省いた形が見慣れている語だけ旧JISの規則で省く |
 
 ## ライセンス
 

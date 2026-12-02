@@ -3,7 +3,8 @@ name: commit-style
 description: Commit message style guidelines. Use when writing or proposing git commit messages, including direct git commit commands outside the /commit skill.
 allowed-tools: >-
   Bash(git log:*),
-  Bash(read-commit-instructions:*)
+  Bash(read-commit-instructions:*),
+  Skill(proofreading-ja:katakana-long-vowel)
 user-invocable: false
 effort: low
 ---
@@ -74,6 +75,10 @@ bot(renovateやdependabotなど)が作成したコミットは、スタイルの
 
 日本語で、丁寧語のですます調で書きます。
 英単語と日本語が隣り合うときは、間にスペースを入れません。
+
+日本語で書くときは、
+`Skill`ツールで`proofreading-ja:katakana-long-vowel`スキルを呼び出し、
+カタカナ語の語尾の長音をその規則に従って書きます。
 
 ### タイトルと本文の構成
 
