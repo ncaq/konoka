@@ -64,6 +64,36 @@ describe("prepareCommit", () => {
       expect(yield* fs.exists(editmsgPath)).toBe(false);
       // patchPathのファイルは実際に生成されていることを確認します。
       expect(yield* fs.exists(patchPath)).toBe(true);
+      // 全てをステージしたので、コミットから漏れて残る変更は空の配列です。
+      assert("unstagedChanges" in report);
+      expect(report.unstagedChanges).toEqual([]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("ステージ済みの変更だけを対象にした時は残る変更の一覧もJSONに含める", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      // 一部の変更だけをステージしたGitリポジトリを用意します。
+      const repo = yield* fs.makeTempDirectoryScoped();
+      yield* ChildProcessSpawner.ChildProcessSpawner.use((spawner) =>
+        spawner.exitCode(ChildProcess.make("git", ["init", "--quiet"], { cwd: repo })),
+      );
+      yield* fs.writeFileString(path.join(repo, "staged.txt"), "staged\n");
+      yield* ChildProcessSpawner.ChildProcessSpawner.use((spawner) =>
+        spawner.exitCode(ChildProcess.make("git", ["add", "staged.txt"], { cwd: repo })),
+      );
+      yield* fs.writeFileString(path.join(repo, "left.txt"), "left\n");
+      chdir(repo);
+
+      const output: string[] = [];
+      yield* prepareCommit.pipe(Effect.provide(captureTerminal(output)));
+      expect(output).toHaveLength(1);
+      assert(output[0] !== undefined);
+      const report: unknown = JSON.parse(output[0]);
+      assert(typeof report === "object" && report !== null);
+      assert("unstagedChanges" in report);
+      expect(report.unstagedChanges).toEqual(["?? left.txt"]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
