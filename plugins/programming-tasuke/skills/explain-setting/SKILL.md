@@ -1,6 +1,6 @@
 ---
 name: explain-setting
-description: Add environment variables, flags, and configuration options only when you can explain what concrete problem each one solves. Do not add conventional or defensive settings on your own; propose them with the reason and let the user decide. Use when adding environment variables, command-line flags, or configuration options to code, scripts, CI, or environment definitions.
+description: Add environment variables, flags, and configuration options only when you can explain what concrete problem each one solves. Do not add settings on your own merely because they are conventional or seem safer to have; propose them with the reason and let the user decide. Use when adding environment variables, command-line flags, or configuration options to code, scripts, CI, or environment definitions.
 user-invocable: false
 ---
 
