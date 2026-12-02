@@ -6,7 +6,8 @@ allowed-tools: >-
   Edit,
   Glob,
   Grep,
-  Read
+  Read,
+  Skill(proofreading-ja:technical-term-translation)
 ---
 
 日本語の文章を校正し、見つけた問題をその場でファイルを編集して直します。
@@ -38,6 +39,8 @@ git log --oneline --name-only -20
   記号はプロジェクトの指示に従い、半角を優先します。
   全角の括弧は使わず、半角の括弧に直します。
 - 技術的な正確性: コードブロックの構文エラー、コマンド例の誤り、見出しレベルの誤り、技術用語の誤用。
+  英語の技術用語の訳し方は、
+  `Skill`ツールで`proofreading-ja:technical-term-translation`スキルを呼び出して、その規則に従います。
 
 # 修正
 
