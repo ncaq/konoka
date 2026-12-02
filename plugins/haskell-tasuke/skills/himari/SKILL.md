@@ -1,6 +1,6 @@
 ---
 name: himari
-description: himari is ncaq's rio-like custom Haskell Prelude. Import it with a single `import Himari`, never `import Himari.Prelude` or other submodules directly. Use when writing or reviewing Haskell code in a project that depends on the himari package.
+description: himari is ncaq's rio-like custom Haskell Prelude. Import it with a single `import Himari`, never `import Himari.Prelude` or other submodules directly, and minimize other imports by using what Himari already re-exports. Use when writing or reviewing Haskell code in a project that depends on the himari package.
 user-invocable: false
 ---
 
@@ -64,6 +64,45 @@ import Data.ByteString qualified as B
 import Data.List qualified as L
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as T
+```
+
+## Himari以外のimportを減らす
+
+Himari以外のimportを足す前に、それが本当に必要かを考えてください。
+himariは多くのライブラリを再exportしているので、
+欲しい機能はHimariが束ねているもので代用できることが多いです。
+importが増えるほど、名前の衝突を避けるための別名や`hiding`も増えて、
+どの名前がどこから来ているのかを追いにくくなります。
+
+名前が衝突したときも、`import Himari hiding (...)`のようにHimariの側を絞るより先に、
+衝突させている側のimportが本当に必要かを考えます。
+
+以下は代用の例です。
+
+- `Map`の要素の取得や更新は、lensの`at`、`ix`、`has`、`imap`などで書けます。
+- aesonの`KeyMap`には、lens-aesonを依存関係に入れない限り、lensの`At`と`Ixed`のインスタンスがありません。
+  `fromJSON`で`Map Text Value`に読み替えて扱い、`toJSON`で戻します。
+- 数値の文字列は`readMay`で読めます。
+- `Double`や`Integer`は、`toJSON`でaesonの`Number`にできます。
+- `Data.List`の`!?`は、lensの`^? ix`で書けます。
+- `ExitCode`はtyped-processの再exportで見えているので、
+  `throwM (ExitFailure 1)`で終了コードを指定して終了できます。
+- `withSystemTempDirectory`、`withProgName`、`setEnv`などは、
+  unliftioの再exportで見えています。
+
+importを減らすために外部のコマンドを呼んで済ませることもしません。
+himariはtyped-processを再exportしているので外部のコマンドは手軽に呼べますが、
+Haskellのライブラリで書けるならライブラリを使います。
+プロセスの起動は遅く、出力を読む手間と失敗の扱いも増えるためです。
+
+どうしても代用できないものは、importして構いません。
+例えば以下のようなものです。
+
+```haskell
+import Data.Text qualified as T
+import Network.HTTP.Simple
+import Options.Applicative
+import System.Random (randomRIO)
 ```
 
 ## 関連するhaskell-tasukeスキル
