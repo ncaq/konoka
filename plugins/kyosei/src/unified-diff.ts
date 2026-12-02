@@ -207,6 +207,28 @@ function withRaw<A>(parser: P.Parser<C.Char, A>): P.Parser<C.Char, { raw: string
   };
 }
 
+/**
+ * `parser`の結果を`f`で変換し、`none`になった場合は失敗します。
+ * `P.chain`で`P.succeed`と`P.fail`に振り分けるのと同じ結果になります。
+ *
+ * `P.chain`はパーサを連結するたびに固定費がかかり、
+ * hunk本文の行ごとに使うと数万行のdiffで秒単位になるので、
+ * `withRaw`と同じく基本パーサとして直接書いています。
+ */
+function filterMap<A, B>(
+  f: (value: A) => Option.Option<B>,
+): (parser: P.Parser<C.Char, A>) => P.Parser<C.Char, B> {
+  return (parser) => (input: Stream<C.Char>) => {
+    const result = parser(input);
+    if (E.isLeft(result)) {
+      return result;
+    }
+    const { value, next } = result.right;
+    const mapped = f(value);
+    return Option.isNone(mapped) ? PR.error(next) : PR.success(mapped.value, next, input);
+  };
+}
+
 /** `parser`が先読みで成功する位置では失敗します。否定先読み。 */
 function notFollowedBy<A>(parser: P.Parser<C.Char, A>): P.Parser<C.Char, void> {
   return pipe(
@@ -215,7 +237,7 @@ function notFollowedBy<A>(parser: P.Parser<C.Char, A>): P.Parser<C.Char, void> {
   );
 }
 
-/** 符号なし10進整数。`S.int`は負号も受け付けてしまい削除行の`-`と衝突するため使いません。 */
+/** 符号なし10進整数。hunkヘッダの数値に符号は付かないので、負号も受け付ける`S.int`は使いません。 */
 const unsignedInt: P.Parser<C.Char, number> = pipe(
   charsWhile1((char) => "0" <= char && char <= "9", "a digit"),
   P.map((digits) => Number.parseInt(digits, 10)),
@@ -513,17 +535,7 @@ const headerLine: P.Parser<C.Char, HeaderLine> = pipe(
 // hunk本文。
 
 /** 行番号付きdiffで各行の先頭に付いている行番号と区切りの空白。 */
-const lineNumberPrefix: P.Parser<C.Char, number> = pipe(
-  C.many(C.char(" ")),
-  P.apSecond(unsignedInt),
-  P.apFirst(C.char(" ")),
-);
-
-/** `\ No newline at end of file`行。 */
-const noNewlineLine: P.Parser<C.Char, string> = pipe(
-  P.lookAhead(C.char("\\")),
-  P.apSecond(restOfLine),
-);
+const lineNumberPrefix = /^ *[0-9]+ /;
 
 /**
  * hunk本文を読み進めている間の状態。`chainRec`のループ変数です。
@@ -538,63 +550,69 @@ interface HunkBodyState {
   readonly lines: Chunk.Chunk<HunkBodyLine>;
 }
 
-/** 本文1行の元の文字列を、先頭のマーカーで分類した結果。行番号はまだ付いていません。 */
-interface MarkedLine {
-  readonly kind: DiffLine["kind"];
-  readonly raw: string;
-  readonly content: string;
-}
+/**
+ * 本文1行の元の文字列を、先頭のマーカーで分類した結果。行番号はまだ付いていません。
+ * `noNewline`は`\ No newline at end of file`の印です。
+ */
+type MarkedLine =
+  | { readonly kind: DiffLine["kind"]; readonly raw: string; readonly content: string }
+  | { readonly kind: "noNewline"; readonly raw: string };
 
 /**
- * 行番号の付いていない本文1行。先頭のマーカーで分類します。
+ * 行番号の付いていない本文1行を、先頭のマーカーで分類します。
  * 一部のツールは空の文脈行の先頭の空白を落とすため、空行も文脈行として扱います。
  */
-const rawMarkedLine: P.Parser<C.Char, MarkedLine> = pipe(
-  restOfLine,
-  P.chain((raw) => {
-    const marker = raw.slice(0, 1);
-    const content = raw.slice(1);
-    switch (marker) {
-      case "-": {
-        return P.succeed<C.Char, MarkedLine>({ kind: "delete", raw, content });
-      }
-      case "+": {
-        return P.succeed<C.Char, MarkedLine>({ kind: "add", raw, content });
-      }
-      case " ":
-      case "": {
-        return P.succeed<C.Char, MarkedLine>({ kind: "context", raw, content });
-      }
-      default: {
-        return P.fail<C.Char, MarkedLine>();
-      }
+function markRawLine(raw: string): Option.Option<MarkedLine> {
+  const marker = raw.slice(0, 1);
+  const content = raw.slice(1);
+  switch (marker) {
+    case "-": {
+      return Option.some({ kind: "delete", raw, content });
     }
-  }),
-);
-
-/**
- * 本文1行。
- * 行番号付き形式では、行番号を読んでから本文を分類する分岐を先に試し、
- * 失敗したら行番号なしの分岐に戻ります。
- * `P.optional`で行番号だけを任意にすると、
- * 生のdiffの` 42 foo`のような文脈行で行番号の読み取りだけが成功してしまい、
- * その後のマーカー判定に失敗しても行番号なしの分岐には戻れないためです。
- * `P.alt`は失敗時に元の位置から次の分岐を試すので、
- * 行番号付きのパッチに生のdiffの行が混ざっていてもベストエフォートで読めます。
- */
-function markedLine(format: DiffFormat): P.Parser<C.Char, MarkedLine> {
-  if (format === "raw") {
-    return rawMarkedLine;
+    case "+": {
+      return Option.some({ kind: "add", raw, content });
+    }
+    case " ":
+    case "": {
+      return Option.some({ kind: "context", raw, content });
+    }
+    default: {
+      return Option.none();
+    }
   }
-  return pipe(
-    lineNumberPrefix,
-    P.apSecond(rawMarkedLine),
-    P.alt(() => rawMarkedLine),
-  );
 }
 
-/** 残り行数と矛盾しない本文行だけを受け付け、行番号を付けて状態を進めます。 */
+/**
+ * 行番号付き形式の本文1行を分類します。
+ * 行番号を取り除いてから分類することを先に試し、
+ * 分類できなければ行番号なしの行として分類し直します。
+ * 生のdiffの` 42 foo`のような文脈行は、行番号の付いた行にも見えますが、
+ * 行番号を取り除くとマーカーの判定に失敗するためです。
+ * 分類し直すので、行番号付きのパッチに生のdiffの行が混ざっていてもベストエフォートで読めます。
+ */
+function markNumberedLine(line: string): Option.Option<MarkedLine> {
+  return Option.orElse(markRawLine(line.replace(lineNumberPrefix, "")), () => markRawLine(line));
+}
+
+/**
+ * 本文1行を分類します。
+ * `\ No newline at end of file`の印には行番号が付かないので、形式に関わらず先に見分けます。
+ */
+function markLine(format: DiffFormat, line: string): Option.Option<MarkedLine> {
+  if (line.startsWith("\\")) {
+    return Option.some({ kind: "noNewline", raw: line });
+  }
+  return format === "raw" ? markRawLine(line) : markNumberedLine(line);
+}
+
+/**
+ * 残り行数と矛盾しない本文行だけを受け付け、行番号を付けて状態を進めます。
+ * `\ No newline at end of file`の印は行数に数えないので、残りが尽きた後でも受け付けます。
+ */
 function advance(state: HunkBodyState, line: MarkedLine): Option.Option<HunkBodyState> {
+  if (line.kind === "noNewline") {
+    return Option.some({ ...state, lines: Chunk.append(state.lines, line) });
+  }
   const { raw, content } = line;
   switch (line.kind) {
     case "delete": {
@@ -644,13 +662,15 @@ function advance(state: HunkBodyState, line: MarkedLine): Option.Option<HunkBody
  * hunk本文。ヘッダの行数を残りとして数えながら読み、両方が尽きたら終わります。
  * 本文に`--- foo`のような削除行があっても、残りが尽きるまではファイルヘッダとは誤認しません。
  * 残りと矛盾する行(壊れたdiff)が来た場合はそこで本文を打ち切り、以降は通常の行として扱います。
+ *
+ * diffの大半は本文行なので、行を切り出してから文字列として分類し、
+ * `restOfLine`と同じ理由で1文字ずつのパーサの連結を避けています。
  */
 function hunkBody(
   header: HunkHeader,
   format: DiffFormat,
 ): P.Parser<C.Char, readonly HunkBodyLine[]> {
   type Step = E.Either<HunkBodyState, readonly HunkBodyLine[]>;
-  const bodyLine = markedLine(format);
   const initial: HunkBodyState = {
     oldLine: header.oldStart,
     newLine: header.newStart,
@@ -658,40 +678,21 @@ function hunkBody(
     newRemaining: header.newLines,
     lines: Chunk.empty(),
   };
-  return P.ChainRec.chainRec<C.Char, HunkBodyState, readonly HunkBodyLine[]>(initial, (state) => {
-    // 配列への変換は本文の長さに比例するため、毎ステップではなく終了が確定した時だけ行います。
-    const finish = pipe(
-      P.succeed<C.Char, undefined>(undefined),
-      P.map((): Step => E.right(Chunk.toReadonlyArray(state.lines))),
-    );
-    const noNewline = pipe(
-      noNewlineLine,
-      P.map(
-        (raw): Step =>
-          E.left({ ...state, lines: Chunk.append(state.lines, { kind: "noNewline", raw }) }),
+  return P.ChainRec.chainRec<C.Char, HunkBodyState, readonly HunkBodyLine[]>(initial, (state) =>
+    pipe(
+      restOfLine,
+      filterMap(
+        (line): Option.Option<Step> =>
+          pipe(
+            markLine(format, line),
+            Option.flatMap((marked) => advance(state, marked)),
+            Option.map(E.left),
+          ),
       ),
-    );
-    if (state.oldRemaining === 0 && state.newRemaining === 0) {
-      return pipe(
-        noNewline,
-        P.alt(() => finish),
-      );
-    }
-    const next = pipe(
-      bodyLine,
-      P.chain((line) =>
-        Option.match(advance(state, line), {
-          onNone: () => P.fail<C.Char, Step>(),
-          onSome: (advanced) => P.succeed<C.Char, Step>(E.left(advanced)),
-        }),
-      ),
-    );
-    return pipe(
-      noNewline,
-      P.alt(() => next),
-      P.alt(() => finish),
-    );
-  });
+      // 配列への変換は本文の長さに比例するため、毎ステップではなく終了が確定した時だけ行います。
+      P.alt(() => P.succeed<C.Char, Step>(E.right(Chunk.toReadonlyArray(state.lines)))),
+    ),
+  );
 }
 
 /** hunkヘッダ行とその本文。 */

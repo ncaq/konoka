@@ -97,4 +97,24 @@ describe("getRemoteRepo", () => {
       ),
     ),
   );
+
+  it.effect("解決済みのリモート名を渡した場合はリモート名の解決を省略する", () =>
+    getRemoteRepo("upstream").pipe(
+      Effect.tap((repo) =>
+        Effect.sync(() =>
+          expect(repo).toEqual({
+            remoteName: "upstream",
+            owner: "test-owner",
+            repo: "test-repo",
+          }),
+        ),
+      ),
+      Effect.provide(
+        // 1回目の呼び出しがget-urlになる=getRemoteNameのgit呼び出しが省略されている。
+        fakeChildProcessSpawner(
+          sequenceHandler([Effect.succeed("https://github.com/test-owner/test-repo.git\n")]),
+        ),
+      ),
+    ),
+  );
 });

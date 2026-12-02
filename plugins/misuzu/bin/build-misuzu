@@ -2,7 +2,8 @@
 set -euo pipefail
 
 # このスクリプトはbin/配下にあるため、プラグインルートは一つ上の階層です。
-plugin_root="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+script_path="$(readlink -f "$0")"
+plugin_root="${script_path%/bin/*}"
 
 # ビルド完了の判定パスです。
 # ラッパーから第1引数で目的の生成物を渡されるとファイル単位で判定します。
