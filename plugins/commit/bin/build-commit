@@ -2,7 +2,8 @@
 set -euo pipefail
 
 # このスクリプトはbin/配下にあるため、プラグインルートは一つ上の階層です。
-plugin_root="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+script_path="$(readlink -f "$0")"
+plugin_root="${script_path%/bin/*}"
 
 # ビルド済みなら何もせず即座に終了します。
 # プラグイン更新時はプラグインごと入れ替わりビルドしたファイルも消えるため、

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-script_dir="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+script_path="$(readlink -f "$0")"
+script_dir="${script_path%/*}"
 target="${script_dir}/../dist/bin/reply-and-resolve.js"
 [ -f "${target}" ] || "${script_dir}/build-misuzu" "${target}"
+source "${script_dir}/../lib/node-compile-cache.bash"
 exec node "${target}" "$@"

@@ -530,6 +530,11 @@ const document: TextParser = pipe(
  * 整形は補助的な処理なので、細工された本文でレビューの投稿全体を失敗させないためです。
  */
 export function wrapBareUrls(markdown: string): string {
+  // 囲む対象の裸のURLには必ず`://`が含まれます。
+  // 含まない本文は結果が入力と同じになるので、本文の長さに比例した時間のかかる解析を省きます。
+  if (!markdown.includes("://")) {
+    return markdown;
+  }
   try {
     // サロゲートペアを分断しないよう、コード単位ではなくコードポイント単位で分割します。
     const result = document(stream([...markdown], 0));
