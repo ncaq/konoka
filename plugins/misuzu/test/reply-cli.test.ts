@@ -27,9 +27,10 @@ const localContextWithoutPr = {} as const;
 
 interface SubmissionFiles {
   readonly submissionPath: string;
-  readonly contextPath: string;
+  readonly respondInfoPath: string;
 }
 
+/** 投稿JSONと、`context`だけを持つrespond-info.jsonを書き出します。 */
 function writeInputFiles(
   submission: unknown,
   context: unknown,
@@ -38,10 +39,10 @@ function writeInputFiles(
     const fs = yield* FileSystem.FileSystem;
     const dir = yield* fs.makeTempDirectoryScoped();
     const submissionPath = `${dir}/reply-submission.json`;
-    const contextPath = `${dir}/context.json`;
+    const respondInfoPath = `${dir}/respond-info.json`;
     yield* fs.writeFileString(submissionPath, JSON.stringify(submission));
-    yield* fs.writeFileString(contextPath, JSON.stringify(context));
-    return { submissionPath, contextPath };
+    yield* fs.writeFileString(respondInfoPath, JSON.stringify({ context }));
+    return { submissionPath, respondInfoPath };
   });
 }
 
@@ -87,7 +88,7 @@ describe("runReplyAndResolve", () => {
     Effect.gen(function* () {
       const error = yield* runReplyAndResolve({
         submissionPath: "/nonexistent/reply-submission.json",
-        contextPath: "/nonexistent/context.json",
+        respondInfoPath: "/nonexistent/respond-info.json",
         dryRun: true,
         makeOctokit: octokitMustNotBeUsed,
       }).pipe(Effect.flip);

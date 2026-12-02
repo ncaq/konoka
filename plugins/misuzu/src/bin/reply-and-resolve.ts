@@ -18,21 +18,21 @@ const submissionPath = Argument.String("submission-path").pipe(
   ),
 );
 
-const contextPath = Argument.String("context-path").pipe(
+const respondInfoPath = Argument.String("respond-info-path").pipe(
   Argument.withDescription(
-    "get-respond-infoが出力したcontext.jsonのパス。" +
+    "get-respond-infoが出力したrespond-info.jsonのパス。" +
       "投稿JSONの投稿先がここで検出済みのPRと一致しない場合は投稿せずに失敗します。",
   ),
 );
 
 const command = Command.make(
   "reply-and-resolve",
-  { dryRun: dryRunFlag, submissionPath, contextPath },
-  ({ dryRun, submissionPath, contextPath }) =>
+  { dryRun: dryRunFlag, submissionPath, respondInfoPath },
+  ({ dryRun, submissionPath, respondInfoPath }) =>
     Effect.gen(function* () {
       const outcome = yield* runReplyAndResolve({
         submissionPath,
-        contextPath,
+        respondInfoPath,
         dryRun,
         makeOctokit: createOctokitClient(),
       });

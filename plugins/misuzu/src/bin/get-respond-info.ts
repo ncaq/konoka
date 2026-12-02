@@ -1,17 +1,18 @@
 /**
- * レビュー対応に必要な情報を取得して個別ファイルへ出力するCLIエントリポイント。
+ * レビュー対応に必要な情報を取得して1つのファイルへ出力するCLIエントリポイント。
+ * 標準出力には書き出したファイルの絶対パスだけを出力します。
  * SKILL.mdの埋め込みコマンドとして使用します。
  */
 
 import { NodeServices, NodeRuntime } from "@effect/platform-node";
-import { Console, Effect, Option, Schema } from "effect";
+import { Console, Effect, Option } from "effect";
 import { Command } from "effect/cli";
 import { prUrlArgument } from "../cli-params";
 import { createOctokitClient } from "../client";
 import { detectRespondContext } from "../context";
 import { getConversation } from "../conversation";
 import { verifyContextHost } from "../host-check";
-import { RespondInfoFilePathsSchema, writeRespondInfoFiles } from "../respond-info-files";
+import { writeRespondInfoFile } from "../respond-info-file";
 
 const command = Command.make("get-respond-info", { prUrl: prUrlArgument }, ({ prUrl }) =>
   Effect.gen(function* () {
@@ -21,14 +22,11 @@ const command = Command.make("get-respond-info", { prUrl: prUrlArgument }, ({ pr
     yield* verifyContextHost(context);
     const conversation =
       context.pr == null ? undefined : yield* getConversation(octokit, context.pr);
-    const respondInfoFilePaths = yield* writeRespondInfoFiles({
+    const respondInfoFilePath = yield* writeRespondInfoFile({
       context,
       ...(conversation == null ? {} : { conversation }),
     });
-    const output = yield* Schema.encodeEffect(Schema.fromJsonString(RespondInfoFilePathsSchema))(
-      respondInfoFilePaths,
-    );
-    yield* Console.log(output);
+    yield* Console.log(respondInfoFilePath);
   }),
 );
 
