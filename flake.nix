@@ -309,6 +309,11 @@
               npmPluginRuntimeInputs = {
                 # ステージされた差分のシンタックスハイライト表示に使う。
                 commit = [ pkgs.delta ];
+                # 書き出すセッションの記録の整形に使う。
+                # 無くても整形せずに書き出せるが、
+                # home-managerモジュールは全てのプラグインを有効にするので、
+                # prettierを入れていない環境でも整形されるように同梱する。
+                session-summary = [ pkgs.prettier ];
               };
               # TypeScript製ヘルパーをビルドしてdistを同梱する。
               mkNpmPlugin =

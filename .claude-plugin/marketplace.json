@@ -64,6 +64,10 @@
       "source": "./plugins/rm-to-trash"
     },
     {
+      "name": "session-summary",
+      "source": "./plugins/session-summary"
+    },
+    {
       "name": "show-fastfetch",
       "source": "./plugins/show-fastfetch"
     },

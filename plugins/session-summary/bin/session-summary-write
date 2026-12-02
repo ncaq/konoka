@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+script_path="$(readlink -f "$0")"
+script_dir="${script_path%/*}"
+target="${script_dir}/../dist/bin/session-summary-write.js"
+[ -f "${target}" ] || "${script_dir}/build-session-summary" "${target}"
+source "${script_dir}/../lib/node-compile-cache.bash"
+exec node "${target}" "$@"
