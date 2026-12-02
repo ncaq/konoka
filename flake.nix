@@ -583,12 +583,7 @@
                     );
                 # 読み取り専用ではないGitHub MCPのツールのうち、スキルが手順で使うために許可するもの。
                 # ここに無いスキルは読み取り専用ツールだけを許可する。
-                githubWriteTools = {
-                  "plugins/pr/skills/pr/SKILL.md" = [
-                    "create_pull_request"
-                    "issue_write"
-                  ];
-                };
+                githubWriteTools = { };
                 githubTools =
                   path: toolNames (builtins.filter (t: t.plugin == "" && t.server == "github") (mcpTools path));
                 githubReadTools =

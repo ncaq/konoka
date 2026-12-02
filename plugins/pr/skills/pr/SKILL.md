@@ -3,6 +3,7 @@ name: pr
 description: Generate a GitHub pull request title and body from the current branch, then let the user review before creation in manual mode or create it without confirmation in auto mode. Use when the user wants to create a pull request.
 argument-hint: "[manual|auto] [base]"
 allowed-tools: >-
+  Bash(create-pull-request:*),
   Bash(konoka-pr-editor:*),
   Bash(prepare-editmsg:*),
   Bash(run-commit-msg-hook:*),
@@ -10,155 +11,7 @@ allowed-tools: >-
   Edit,
   Read,
   Skill(pr:pr-style),
-  Write,
-  mcp__github__actions_get,
-  mcp__github__actions_list,
-  mcp__github__create_pull_request,
-  mcp__github__custom_properties_read,
-  mcp__github__find_duplicate,
-  mcp__github__get_automation,
-  mcp__github__get_automation_revision,
-  mcp__github__get_automations_configuration_for_repository,
-  mcp__github__get_code_quality_finding,
-  mcp__github__get_code_scanning_alert,
-  mcp__github__get_commit,
-  mcp__github__get_copilot_space,
-  mcp__github__get_dependabot_alert,
-  mcp__github__get_discussion,
-  mcp__github__get_discussion_comments,
-  mcp__github__get_file_blame,
-  mcp__github__get_file_contents,
-  mcp__github__get_gist,
-  mcp__github__get_global_security_advisory,
-  mcp__github__get_job_logs,
-  mcp__github__get_label,
-  mcp__github__get_latest_release,
-  mcp__github__get_me,
-  mcp__github__get_notification_details,
-  mcp__github__get_release_by_tag,
-  mcp__github__get_repository_tree,
-  mcp__github__get_secret_scanning_alert,
-  mcp__github__get_tag,
-  mcp__github__get_team_members,
-  mcp__github__get_teams,
-  mcp__github__github_support_docs_search,
-  mcp__github__issue_artifact_read,
-  mcp__github__issue_dependency_read,
-  mcp__github__issue_read,
-  mcp__github__issue_write,
-  mcp__github__list_automation_revisions,
-  mcp__github__list_automations,
-  mcp__github__list_available_automation_tools,
-  mcp__github__list_available_automation_triggers,
-  mcp__github__list_branches,
-  mcp__github__list_code_scanning_alerts,
-  mcp__github__list_commits,
-  mcp__github__list_copilot_spaces,
-  mcp__github__list_dependabot_alerts,
-  mcp__github__list_discussion_categories,
-  mcp__github__list_discussions,
-  mcp__github__list_gists,
-  mcp__github__list_global_security_advisories,
-  mcp__github__list_issue_fields,
-  mcp__github__list_issue_types,
-  mcp__github__list_issues,
-  mcp__github__list_label,
-  mcp__github__list_notifications,
-  mcp__github__list_org_repository_security_advisories,
-  mcp__github__list_pull_requests,
-  mcp__github__list_releases,
-  mcp__github__list_repository_collaborators,
-  mcp__github__list_repository_security_advisories,
-  mcp__github__list_secret_scanning_alerts,
-  mcp__github__list_starred_repositories,
-  mcp__github__list_tags,
-  mcp__github__projects_get,
-  mcp__github__projects_list,
-  mcp__github__pull_request_artifact_read,
-  mcp__github__pull_request_read,
-  mcp__github__repository_ruleset_read,
-  mcp__github__search_code,
-  mcp__github__search_commits,
-  mcp__github__search_issues,
-  mcp__github__search_orgs,
-  mcp__github__search_pull_requests,
-  mcp__github__search_repositories,
-  mcp__github__search_users,
-  mcp__github__ui_get,
-  mcp__plugin_claude-code-home-manager_github__actions_get,
-  mcp__plugin_claude-code-home-manager_github__actions_list,
-  mcp__plugin_claude-code-home-manager_github__create_pull_request,
-  mcp__plugin_claude-code-home-manager_github__custom_properties_read,
-  mcp__plugin_claude-code-home-manager_github__find_duplicate,
-  mcp__plugin_claude-code-home-manager_github__get_automation,
-  mcp__plugin_claude-code-home-manager_github__get_automation_revision,
-  mcp__plugin_claude-code-home-manager_github__get_automations_configuration_for_repository,
-  mcp__plugin_claude-code-home-manager_github__get_code_quality_finding,
-  mcp__plugin_claude-code-home-manager_github__get_code_scanning_alert,
-  mcp__plugin_claude-code-home-manager_github__get_commit,
-  mcp__plugin_claude-code-home-manager_github__get_copilot_space,
-  mcp__plugin_claude-code-home-manager_github__get_dependabot_alert,
-  mcp__plugin_claude-code-home-manager_github__get_discussion,
-  mcp__plugin_claude-code-home-manager_github__get_discussion_comments,
-  mcp__plugin_claude-code-home-manager_github__get_file_blame,
-  mcp__plugin_claude-code-home-manager_github__get_file_contents,
-  mcp__plugin_claude-code-home-manager_github__get_gist,
-  mcp__plugin_claude-code-home-manager_github__get_global_security_advisory,
-  mcp__plugin_claude-code-home-manager_github__get_job_logs,
-  mcp__plugin_claude-code-home-manager_github__get_label,
-  mcp__plugin_claude-code-home-manager_github__get_latest_release,
-  mcp__plugin_claude-code-home-manager_github__get_me,
-  mcp__plugin_claude-code-home-manager_github__get_notification_details,
-  mcp__plugin_claude-code-home-manager_github__get_release_by_tag,
-  mcp__plugin_claude-code-home-manager_github__get_repository_tree,
-  mcp__plugin_claude-code-home-manager_github__get_secret_scanning_alert,
-  mcp__plugin_claude-code-home-manager_github__get_tag,
-  mcp__plugin_claude-code-home-manager_github__get_team_members,
-  mcp__plugin_claude-code-home-manager_github__get_teams,
-  mcp__plugin_claude-code-home-manager_github__github_support_docs_search,
-  mcp__plugin_claude-code-home-manager_github__issue_artifact_read,
-  mcp__plugin_claude-code-home-manager_github__issue_dependency_read,
-  mcp__plugin_claude-code-home-manager_github__issue_read,
-  mcp__plugin_claude-code-home-manager_github__issue_write,
-  mcp__plugin_claude-code-home-manager_github__list_automation_revisions,
-  mcp__plugin_claude-code-home-manager_github__list_automations,
-  mcp__plugin_claude-code-home-manager_github__list_available_automation_tools,
-  mcp__plugin_claude-code-home-manager_github__list_available_automation_triggers,
-  mcp__plugin_claude-code-home-manager_github__list_branches,
-  mcp__plugin_claude-code-home-manager_github__list_code_scanning_alerts,
-  mcp__plugin_claude-code-home-manager_github__list_commits,
-  mcp__plugin_claude-code-home-manager_github__list_copilot_spaces,
-  mcp__plugin_claude-code-home-manager_github__list_dependabot_alerts,
-  mcp__plugin_claude-code-home-manager_github__list_discussion_categories,
-  mcp__plugin_claude-code-home-manager_github__list_discussions,
-  mcp__plugin_claude-code-home-manager_github__list_gists,
-  mcp__plugin_claude-code-home-manager_github__list_global_security_advisories,
-  mcp__plugin_claude-code-home-manager_github__list_issue_fields,
-  mcp__plugin_claude-code-home-manager_github__list_issue_types,
-  mcp__plugin_claude-code-home-manager_github__list_issues,
-  mcp__plugin_claude-code-home-manager_github__list_label,
-  mcp__plugin_claude-code-home-manager_github__list_notifications,
-  mcp__plugin_claude-code-home-manager_github__list_org_repository_security_advisories,
-  mcp__plugin_claude-code-home-manager_github__list_pull_requests,
-  mcp__plugin_claude-code-home-manager_github__list_releases,
-  mcp__plugin_claude-code-home-manager_github__list_repository_collaborators,
-  mcp__plugin_claude-code-home-manager_github__list_repository_security_advisories,
-  mcp__plugin_claude-code-home-manager_github__list_secret_scanning_alerts,
-  mcp__plugin_claude-code-home-manager_github__list_starred_repositories,
-  mcp__plugin_claude-code-home-manager_github__list_tags,
-  mcp__plugin_claude-code-home-manager_github__projects_get,
-  mcp__plugin_claude-code-home-manager_github__projects_list,
-  mcp__plugin_claude-code-home-manager_github__pull_request_artifact_read,
-  mcp__plugin_claude-code-home-manager_github__pull_request_read,
-  mcp__plugin_claude-code-home-manager_github__repository_ruleset_read,
-  mcp__plugin_claude-code-home-manager_github__search_code,
-  mcp__plugin_claude-code-home-manager_github__search_commits,
-  mcp__plugin_claude-code-home-manager_github__search_issues,
-  mcp__plugin_claude-code-home-manager_github__search_orgs,
-  mcp__plugin_claude-code-home-manager_github__search_pull_requests,
-  mcp__plugin_claude-code-home-manager_github__search_repositories,
-  mcp__plugin_claude-code-home-manager_github__search_users,
-  mcp__plugin_claude-code-home-manager_github__ui_get
+  Write
 effort: low
 ---
 
@@ -382,41 +235,73 @@ PRを作成せずに終了します。
 
 # PRの作成
 
-GitHub MCPの`create_pull_request`でPRを作成してください。
-
-- `owner`、`repo`、`head`、`base`: `sync-and-push`の出力の同じ名前のキーの値です。
-  forkからのPRでは`head`が`current`と異なるので、`head`を`current`で代用しません。
-- `title`: `PULLREQ_EDITMSG`の1行目です。
-- `body`: `PULLREQ_EDITMSG`の空行より後の本文です。
-- `maintainer_can_modify`: `true`にします。
-  forkからのPRでも、maintainerがブランチを直接修正できるようにするためです。
-- `draft`: ユーザが明示的に指示した場合だけ`true`にし、それ以外は省略します。
-
-organizationが所有するforkからのPRなど、
-`maintainer_can_modify`が原因で作成に失敗した場合は、
-`maintainer_can_modify`を省略して作成し直してください。
-
-返ってきたPRの番号とURLを、以降で使います。
-
-# アサインとラベルの設定
-
+`Bash`ツールで補助コマンドの`create-pull-request`を1回だけ実行して、
+PRの作成とアサインとラベルの設定をまとめて行ってください。
 PRを作成するAPIはアサインとラベルを同時に設定できないので、
-作成の直後にGitHub MCPの`issue_write`で設定します。
-アサインとラベルが付いていない時間を短くするために、
-PRの作成との間に他の処理を挟まず、1回の呼び出しで両方を設定してください。
-アサインとラベルは、PR内容の準備で決めたものを使います。
+このコマンドが作成の直後に続けて設定します。
 
-- `method`: `"update"`
-- `owner`、`repo`: `sync-and-push`の出力の同じ名前のキーの値です。
-- `issue_number`: 作成したPRの番号です。
-- `assignees`: アサインするユーザのloginの配列です。
-- `labels`: 付与するラベルの配列です。付与するラベルが無ければ省略します。
+```bash
+create-pull-request --owner 'ncaq' --repo 'konoka' --head 'feat' --base 'master' --assignee '@me' --label 'enhancement' '<PULLREQ_EDITMSGのパス>'
+```
 
-他人のリポジトリへのPRなどでは、権限が足りずにこの設定が失敗することがあります。
-その場合もPRは作成済みなので、作成し直さず、
-PRは作成できたがアサインやラベルを設定できなかったことを報告してください。
+- `--owner`、`--repo`、`--head`、`--base`: `sync-and-push`の出力の同じ名前のキーの値です。
+  forkからのPRでは`head`が`current`と異なるので、`head`を`current`で代用しません。
+- `--assignee`: PR内容の準備で決めた、アサインするユーザです。
+  1人ごとに`--assignee`を繰り返します。
+  `@me`は認証済みのユーザに解決されます。
+- `--label`: PR内容の準備で決めた、付与するラベルです。
+  1つごとに`--label`を繰り返します。
+  付与するラベルが無ければ指定しません。
+- `--draft`: ユーザが明示的に指示した場合だけ指定します。
+- 最後の引数: `PULLREQ_EDITMSG`のパスです。
+  タイトルと本文は、このファイルの1行目と、空行より後から読み込まれます。
+
+全ての値を単一引用符で囲み、
+値に単一引用符が含まれる場合は、その単一引用符を`'\''`に置き換えます。
+baseブランチやラベルの名前には、空白やシェルのメタ文字が含まれることがあるためです。
+
+`create-pull-request`は、
+ラベルがリポジトリに定義されていることを確かめてからPRを作成します。
+forkからのPRでもmaintainerがブランチを直接修正できるように、
+`maintainer_can_modify`を有効にして作成し、
+organizationが所有するforkからのPRなどで拒否された場合は、
+無効にして作成し直します。
+
+## 成功した場合
+
+以下のようなJSONが出力されます。
+
+```json
+{
+  "number": 42,
+  "url": "https://github.com/ncaq/konoka/pull/42",
+  "maintainerCanModify": true,
+  "assignees": ["ncaq"],
+  "labels": ["enhancement"],
+  "warnings": []
+}
+```
+
+`assignees`と`labels`は、実際に設定されたアサインとラベルです。
+`warnings`が空でなければ、PRは作成できたものの要求の通りにはならなかった点があります。
+他人のリポジトリへのPRなどでは、権限が足りずにアサインやラベルを設定できないことがあります。
+その場合もPRは作成済みなので、作成し直さずに完了報告で伝えてください。
+
+## 失敗した場合
+
+`create-pull-request`は副作用のあるコマンドなので、
+失敗した場合は実行し直さず、
+標準エラー出力のメッセージをそのままユーザに報告して終了してください。
+自分でGitHub CLIなどを使ってPRを作成し直したりもしません。
+既に作成されたPRがあると、重複したPRを作ってしまう恐れがあるためです。
+
+ただし`Labels not defined`で始まるエラーは、PRを作成する前に検出したものです。
+PRは作成されていないので、
+付与するラベルをリポジトリのラベルの一覧から選び直して、1回だけ実行し直して構いません。
 
 # 完了報告
 
+`create-pull-request`の出力から、
 PRのURL、アサインしたユーザ、付与したラベルを報告してください。
+`warnings`が空でなければ、その内容も伝えます。
 タイトルと本文は作成の前に提示済みなので、全文を繰り返す必要はありません。

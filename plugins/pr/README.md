@@ -37,9 +37,28 @@ Claude Codeで以下を実行します。
 - [commitプラグイン](../commit/README.md)。
   タイトルと本文の検査に`run-commit-msg-hook`を使うため、
   プラグインの依存関係として指定しています。
-- [GitHub CLI(`gh`)](https://cli.github.com/) (`gh repo view`、`gh label list`で使用)
-- 認証済みのGitHub MCPサーバ (PR作成、アサイン、ラベル設定で利用)
+- [GitHub CLI(`gh`)](https://cli.github.com/)。
+  `gh repo view`、`gh label list`、`gh pr list`で使い、
+  GitHub APIのトークンの取得元にもなります。
 - リモートにブランチをpushできるgit設定
+
+GitHub MCPサーバは必要ありません。
+
+## GitHub APIの認証
+
+PRの作成とアサインとラベルの設定は、
+[octokit.js](https://github.com/octokit/octokit.js)でGitHub APIを直接呼んで行います。
+トークンの探し方とAPIのホストの決め方は、
+[kyoseiプラグイン](../kyosei/README.md)と同じです。
+
+トークンは`GH_TOKEN`や`GITHUB_TOKEN`などの環境変数から探し、
+どれも設定されていなければ`gh auth token`の出力を使います。
+`gh auth login`でログインしていれば、追加の設定は要りません。
+
+APIのホストは`GITHUB_API_URL`・`GITHUB_SERVER_URL`・`GH_HOST`の順に見て、
+どれも設定されていなければ公開GitHubを使います。
+GitHub Enterprise Serverのリポジトリに対して使う場合は、
+これらの環境変数のどれかを設定してください。
 
 ## セットアップ
 
@@ -128,6 +147,8 @@ Claude Codeで`/pr`スキルを呼び出してください。
 5. ユーザが内容を確認します。
    必要なら`$EDITOR`で本文を編集できます。
 6. PRを作成し、自分自身をアサインして適切なラベルを付与します。
+   作成とアサインとラベルの設定は1つの補助コマンドで続けて行い、
+   付与するラベルがリポジトリに定義されていることは作成の前に確かめます。
    `origin`のownerがPR先のリポジトリのownerと異なるforkからのPRでは、
    `head`を`<owner>:<branch>`の形にして作成します。
 
