@@ -11,7 +11,7 @@ export const PrNumberSchema = PositiveIntSchema;
 
 /**
  * 1つのレビュースレッドへの返信指定。
- * `threadId`はconversation.jsonの`reviewThreads[].id`(GraphQL node ID)をそのまま使います。
+ * `threadId`はrespond-info.jsonの`conversation.reviewThreads[].id`(GraphQL node ID)をそのまま使います。
  */
 export const ThreadReplySchema = Schema.Struct({
   threadId: Schema.NonEmptyString,

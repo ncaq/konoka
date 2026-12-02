@@ -11,13 +11,14 @@ import { Data, Effect, FileSystem, Schema } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 import type { ChildProcessSpawner } from "effect/process";
 import type { Octokit } from "octokit";
-import { RespondContextSchema, type PrIdentifier } from "./context-type";
+import type { PrIdentifier } from "./context-type";
 import {
   decodeReplySubmission,
   ReplySubmissionResultSchema,
   ReplySubmissionSchema,
   type ReplySubmission,
 } from "./reply-schema";
+import { readRespondInfoFile } from "./respond-info-file";
 import { submitReplies } from "./thread-mutation";
 
 /** 一部でも投稿に失敗した場合の失敗。SKILL側が失敗分のみ再試行できるように結果全体を保持します。 */
@@ -29,13 +30,13 @@ export class PartialSubmissionFailure extends Data.TaggedError("PartialSubmissio
   }
 }
 
-/** context.jsonにPR情報がなく、投稿先を検証できない場合の失敗。 */
+/** respond-info.jsonの`context`にPR情報がなく、投稿先を検証できない場合の失敗。 */
 export class ContextWithoutPr extends Data.TaggedError("ContextWithoutPr")<{
-  readonly contextPath: string;
+  readonly respondInfoPath: string;
 }> {
   override get message(): string {
     return (
-      `context file has no pr: ${this.contextPath}. ` +
+      `context in respond info file has no pr: ${this.respondInfoPath}. ` +
       "ローカルモードのコンテキストに対して返信を投稿することはできません。"
     );
   }
@@ -57,11 +58,11 @@ export class SubmissionTargetMismatch extends Data.TaggedError("SubmissionTarget
 }
 
 /**
- * 投稿JSONの投稿先が`context.json`で検出済みのPRと一致することを検証します。
+ * 投稿JSONの投稿先が`respond-info.json`の`context`で検出済みのPRと一致することを検証します。
  * プロンプトインジェクションやエージェントの取り違えによる誤投稿を防ぎます。
  */
 function verifySubmissionTarget(
-  contextPath: string,
+  respondInfoPath: string,
   submission: ReplySubmission,
 ): Effect.Effect<
   void,
@@ -69,14 +70,10 @@ function verifySubmissionTarget(
   FileSystem.FileSystem
 > {
   return Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const raw = yield* fs.readFileString(contextPath);
-    const context = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(RespondContextSchema))(
-      raw,
-    );
+    const { context } = yield* readRespondInfoFile(respondInfoPath);
     const expected = context.pr;
     if (expected == null) {
-      return yield* new ContextWithoutPr({ contextPath });
+      return yield* new ContextWithoutPr({ respondInfoPath });
     }
     const actual: PrIdentifier = {
       owner: submission.owner,
@@ -101,13 +98,13 @@ export interface ReplyCliOutcome {
 }
 
 /**
- * 投稿JSONファイルを読み込み、投稿先が`context.json`と一致することを検証した上で、
+ * 投稿JSONファイルを読み込み、投稿先が`respond-info.json`と一致することを検証した上で、
  * dry-runなら検証済みデータを、実行なら投稿結果を出力用JSONとして返します。
  * Octokitクライアントの生成は遅延させ、dry-runではGitHubアクセスを行いません。
  */
 export function runReplyAndResolve(options: {
   readonly submissionPath: string;
-  readonly contextPath: string;
+  readonly respondInfoPath: string;
   readonly dryRun: boolean;
   readonly makeOctokit: Effect.Effect<Octokit, Error, ChildProcessSpawner.ChildProcessSpawner>;
 }): Effect.Effect<
@@ -119,7 +116,7 @@ export function runReplyAndResolve(options: {
     const fs = yield* FileSystem.FileSystem;
     const raw = yield* fs.readFileString(options.submissionPath);
     const submission = yield* decodeReplySubmission(raw);
-    yield* verifySubmissionTarget(options.contextPath, submission);
+    yield* verifySubmissionTarget(options.respondInfoPath, submission);
     if (options.dryRun) {
       const encodedSubmission = yield* Schema.encodeEffect(ReplySubmissionSchema)(submission);
       return {
