@@ -1,5 +1,4 @@
-import { tmpdir } from "node:os";
-import { FileSystem, type Path, Config, Effect } from "effect";
+import { FileSystem, type Path, Effect } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 import { ensurePluginWorkDirectory, type UnsafeWorkDirectory } from "./work-directory";
 
@@ -17,18 +16,10 @@ export function timestamp(): string {
 }
 
 /**
- * 一時作業ディレクトリのベースパスを取得します。
- * 環境変数`XDG_RUNTIME_DIR`が設定されていればその値を、
- * そうでなければOSの一時ディレクトリを返します。
- */
-const personalWorkDir: Effect.Effect<string> = Config.NonEmptyString("XDG_RUNTIME_DIR").pipe(
-  Effect.orElseSucceed(() => tmpdir()),
-);
-
-/**
  * commitプラグインが使えそうな一時作業ディレクトリを生成してそのパスを返します。
  *
- * `XDG_RUNTIME_DIR`が無い環境では他のユーザと共有する一時ディレクトリの下に作るので、
+ * ベースディレクトリの場所は`ensurePluginWorkDirectory`が決めます。
+ * 他のユーザと共有する一時ディレクトリの下に作る場合もあるので、
  * 親のディレクトリが他のユーザに差し替えられない状態であることを検証してから作ります。
  */
 export const createWorkdirPath: Effect.Effect<
@@ -37,6 +28,6 @@ export const createWorkdirPath: Effect.Effect<
   FileSystem.FileSystem | Path.Path
 > = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
-  const base = yield* ensurePluginWorkDirectory(yield* personalWorkDir, pluginName);
+  const base = yield* ensurePluginWorkDirectory(pluginName);
   return yield* fs.makeTempDirectory({ directory: base, prefix: `${timestamp()}-` });
 });

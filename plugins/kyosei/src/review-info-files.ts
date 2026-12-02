@@ -1,6 +1,5 @@
-import { tmpdir } from "node:os";
 import { isAbsolute } from "node:path";
-import { FileSystem, Path, Config, Effect, Schema } from "effect";
+import { FileSystem, Path, Effect, Schema } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 import { ReviewContextSchema } from "./context-type";
 import { ConversationSchema } from "./conversation";
@@ -65,11 +64,6 @@ export const ReviewInfoFilePathsSchema = Schema.Struct({
 
 export type ReviewInfoFilePaths = typeof ReviewInfoFilePathsSchema.Type;
 
-const personalWorkDirectory = Config.NonEmptyString("RUNNER_TEMP").pipe(
-  Config.orElse(() => Config.NonEmptyString("XDG_RUNTIME_DIR")),
-  Effect.orElseSucceed(() => tmpdir()),
-);
-
 function encodeJson<A, I>(
   schema: Schema.Codec<A, I>,
   value: A,
@@ -90,8 +84,7 @@ export function writeReviewInfoFiles(
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const personalWorkDir = yield* personalWorkDirectory;
-    const baseDirectory = yield* ensurePluginWorkDirectory(personalWorkDir, "kyosei");
+    const baseDirectory = yield* ensurePluginWorkDirectory("kyosei");
     const workDirectory = yield* fs.makeTempDirectory({
       directory: baseDirectory,
       prefix: "review-info-",

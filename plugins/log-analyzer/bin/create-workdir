@@ -1,6 +1,111 @@
 #!/usr/bin/env bash
+# log-analyzerスキルの呼び出しごとの作業ディレクトリを作り、そのパスを出力します。
+#
+# 作業ディレクトリの基点は以下の順に決めます。
+# commitプラグインなどの`src/work-directory.ts`と同じ方針です。
+#
+# - Claude Codeのセッションのスクラッチパッドが見つかれば、その中の`coding-agent-work/log-analyzer`。
+#   スクラッチパッドの中はClaude Codeが権限確認なしで読み書きさせてくれます。
+# - OpenCodeのセッションであれば、
+#   OpenCodeが全セッションで共有する一時ディレクトリの中の`coding-agent-work/log-analyzer/<セッションID>`。
+# - それ以外では、
+#   `RUNNER_TEMP`、`XDG_RUNTIME_DIR`、OSの一時ディレクトリのうち最初にあるものの中の`coding-agent-work/log-analyzer`。
 set -euo pipefail
+umask 077
 
-BASE="${XDG_RUNTIME_DIR:-/tmp}/coding-agent-work/log-analyzer"
-install -d -m 700 "$BASE"
-mktemp -d "$BASE/$(date +%Y-%m-%dT%H-%M-%S)-XXXXXX"
+plugin_name=log-analyzer
+temporary_directory="${TMPDIR:-/tmp}"
+
+# パスの1つの要素として安全に使えるセッションIDの形です。
+session_id_pattern='^[A-Za-z0-9_-]+$'
+
+# ディレクトリがシンボリックリンクではない実ディレクトリで、
+# 自分が所有していて、
+# 第2引数の権限のビットを持たないことを検証します。
+# 満たさない場合は、他のユーザに先回りで作成された恐れがあるので、何も書き込まずに終了します。
+verify_owned_directory() {
+  local directory="$1"
+  local forbidden_mode="$2"
+  if [ -L "${directory}" ] || [ ! -d "${directory}" ]; then
+    echo "work directory is not a real directory: ${directory}" >&2
+    exit 1
+  fi
+  if [ ! -O "${directory}" ]; then
+    echo "work directory is owned by another user: ${directory}" >&2
+    exit 1
+  fi
+  local mode
+  # GNUのstatとBSDのstatで書式の指定の仕方が違います。
+  mode="$(stat -c %a "${directory}" 2>/dev/null || stat -f %Lp "${directory}")"
+  if ((8#${mode} & forbidden_mode)); then
+    echo "work directory is accessible by group/other: ${directory} (mode ${mode})" >&2
+    exit 1
+  fi
+}
+
+# ディレクトリを作成し、他のユーザに差し替えられない状態であることを検証します。
+# 作成するディレクトリの権限は`umask`で自分専用にしますが、
+# 既存のディレクトリには適用されないので、作成した後に検証します。
+ensure_owned_directory() {
+  mkdir -p "$1"
+  verify_owned_directory "$1" "$2"
+}
+
+# 他のツールも使う中間のディレクトリは他者からの書き込みだけを禁じ、
+# その下のプラグインのディレクトリは他者からの読み取りも禁じます。
+ensure_shared_work_directory() {
+  ensure_owned_directory "$1/coding-agent-work" 8#022
+  ensure_owned_directory "$1/coding-agent-work/${plugin_name}" 8#077
+}
+
+# Claude Codeのセッションのスクラッチパッドを`CLAUDE_CODE_SESSION_ID`で探し、
+# 見つかれば変数`scratchpad`に入れます。
+# スクラッチパッドのパスを直接指す環境変数は無いので、
+# `<一時ディレクトリ>/claude-<uid>/<プロジェクト>/<セッションID>/scratchpad`を探します。
+# コマンド置換の中で呼ぶと検証の失敗による終了が見つからなかったことと区別できないので、
+# 結果は変数で返します。
+find_claude_code_scratchpad() {
+  local session_id="${CLAUDE_CODE_SESSION_ID:-}"
+  if [[ ! "${session_id}" =~ ${session_id_pattern} ]]; then
+    return 1
+  fi
+  local claude_code_directory="${CLAUDE_CODE_TMPDIR:-${temporary_directory}}/claude-${UID}"
+  local candidates
+  shopt -s nullglob
+  candidates=("${claude_code_directory}"/*/"${session_id}"/scratchpad)
+  shopt -u nullglob
+  if [ "${#candidates[@]}" -eq 0 ]; then
+    return 1
+  fi
+  scratchpad="${candidates[0]}"
+  local session_directory="${scratchpad%/*}"
+  local project_directory="${session_directory%/*}"
+  # 上のディレクトリから順に検証して、検証した後の差し替えを防ぎます。
+  local directory
+  for directory in \
+    "${claude_code_directory}" \
+    "${project_directory}" \
+    "${session_directory}" \
+    "${scratchpad}"; do
+    verify_owned_directory "${directory}" 8#022
+  done
+}
+
+if find_claude_code_scratchpad; then
+  ensure_shared_work_directory "${scratchpad}"
+  base="${scratchpad}/coding-agent-work/${plugin_name}"
+elif [[ "${OPENCODE_SESSION_ID:-}" =~ ${session_id_pattern} ]]; then
+  # OpenCodeの一時ディレクトリは他のユーザから読める権限で作られるので、
+  # 他者からの書き込みを禁じて、その下のディレクトリを差し替えられないようにします。
+  opencode_directory="${temporary_directory}/opencode"
+  ensure_owned_directory "${opencode_directory}" 8#022
+  ensure_shared_work_directory "${opencode_directory}"
+  base="${opencode_directory}/coding-agent-work/${plugin_name}/${OPENCODE_SESSION_ID}"
+  ensure_owned_directory "${base}" 8#077
+else
+  personal_work_directory="${RUNNER_TEMP:-${XDG_RUNTIME_DIR:-${temporary_directory}}}"
+  ensure_shared_work_directory "${personal_work_directory}"
+  base="${personal_work_directory}/coding-agent-work/${plugin_name}"
+fi
+
+mktemp -d "${base}/$(date +%Y-%m-%dT%H-%M-%S)-XXXXXX"

@@ -1,5 +1,4 @@
-import { tmpdir } from "node:os";
-import { FileSystem, Path, Config, Effect } from "effect";
+import { FileSystem, Path, Effect } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 import { ensurePluginWorkDirectory, type UnsafeWorkDirectory } from "./work-directory";
 
@@ -15,18 +14,12 @@ export interface PrepareEditmsgOptions {
   readonly runtimeDir?: string;
 }
 
-const personalWorkDir: Effect.Effect<string> = Config.NonEmptyString("XDG_RUNTIME_DIR").pipe(
-  Effect.orElseSucceed(() => tmpdir()),
-);
-
 /**
  * セッション固有の一時ディレクトリを作成し、`PULLREQ_EDITMSG`ファイルのフルパスを返します。
  *
- * 作業ディレクトリの基底は`$XDG_RUNTIME_DIR/coding-agent-work/pr/`を使い、
- * 未設定環境では`os.tmpdir()`にフォールバックします。
- * 親ディレクトリが無い場合は再帰的に作成し、
+ * 作業ディレクトリの基底は`ensurePluginWorkDirectory`が決めます。
  * その下に`makeTempDirectory`でセッション固有のサブディレクトリを掘ります。
- * フォールバックした場合は他のユーザと共有する一時ディレクトリの下に作るので、
+ * 他のユーザと共有する一時ディレクトリの下に作る場合もあるので、
  * 親ディレクトリが他のユーザに差し替えられない状態であることを検証してから作ります。
  * `PULLREQ_EDITMSG`本体は呼び出し側でこのパスに書き出してください。
  */
@@ -40,7 +33,7 @@ export function prepareEditmsg(
       options.runtimeDir != null && options.runtimeDir !== "" ? options.runtimeDir : undefined;
     const baseDir =
       override == null
-        ? yield* ensurePluginWorkDirectory(yield* personalWorkDir, pluginName)
+        ? yield* ensurePluginWorkDirectory(pluginName)
         : yield* fs
             .makeDirectory(override, { recursive: true, mode: 0o700 })
             .pipe(Effect.as(override));

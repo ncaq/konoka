@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { NodeServices } from "@effect/platform-node";
 import { describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { ConfigProvider, Effect } from "effect";
 import { afterEach, beforeEach, expect } from "vitest";
 import { prepareEditmsg } from "../src/prepare-editmsg";
 
@@ -46,6 +46,18 @@ describe("prepareEditmsg", () => {
       const a = yield* prepareEditmsg({ runtimeDir });
       const b = yield* prepareEditmsg({ runtimeDir });
       expect(dirname(a)).not.toBe(dirname(b));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("基底ディレクトリを指定しなければ`coding-agent-work/pr`の下に作る", () =>
+    Effect.gen(function* () {
+      const path = yield* prepareEditmsg().pipe(
+        Effect.provideService(
+          ConfigProvider.ConfigProvider,
+          ConfigProvider.fromUnknown({ XDG_RUNTIME_DIR: runtimeDir }),
+        ),
+      );
+      expect(dirname(dirname(path))).toBe(join(runtimeDir, "coding-agent-work", "pr"));
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 

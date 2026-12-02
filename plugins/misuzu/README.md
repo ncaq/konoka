@@ -48,18 +48,48 @@ Claude Codeで以下を実行します。
 
 ## セットアップ
 
-このプラグインは一時ファイルを`coding-agent-work/misuzu/`配下に、
-サブディレクトリを作成して保存します。
-配置先のベースは以下の優先順で決まります。
+このプラグインは一時ファイルを、
+作業ディレクトリの下にサブディレクトリを作成して保存します。
+作業ディレクトリの場所は以下の順に決まります。
 
-- `$RUNNER_TEMP` (GitHub Actions環境)
-- `$XDG_RUNTIME_DIR`
-- OSの一時ディレクトリ(`os.tmpdir()`)
+- Claude Codeのセッションのスクラッチパッドが見つかれば、その中の`coding-agent-work/misuzu/`
+- OpenCodeのセッションであれば、OpenCodeの一時ディレクトリの中の`coding-agent-work/misuzu/<セッションID>/`
+- それ以外では、以下のうち最初にあるものの中の`coding-agent-work/misuzu/`
+  - `$RUNNER_TEMP` (GitHub Actions環境)
+  - `$XDG_RUNTIME_DIR`
+  - OSの一時ディレクトリ(`os.tmpdir()`)
 
-典型的なローカル環境では`$XDG_RUNTIME_DIR/coding-agent-work/misuzu/`になります。
-Claude Codeの自動承認ディレクトリに追加することを推奨します。
+### Claude Codeのスクラッチパッド
 
-### 環境変数の確認
+Claude Codeはセッションごとのスクラッチパッドの中を、
+権限確認なしで読み書きさせてくれます。
+スクラッチパッドがあるセッションでは設定は要りません。
+
+スクラッチパッドは`/tmp/claude-<uid>/<プロジェクト>/<セッションID>/scratchpad/`のような場所にあります。
+パスを直接指す環境変数は無いので、
+`$CLAUDE_CODE_SESSION_ID`の値でこの形のディレクトリを探します。
+`$CLAUDE_CODE_TMPDIR`が設定されていれば、
+`/tmp`の代わりにその下を探します。
+
+`claude -p`の非対話モードにはスクラッチパッドがありません。
+claude.aiのアカウントではなくAPIキーでサインインしている場合や、
+BedrockなどのAnthropic API以外を使っている場合にもありません。
+これらの場合は`$XDG_RUNTIME_DIR`などに戻ります。
+
+### OpenCodeの一時ディレクトリ
+
+OpenCodeにはセッションごとの一時ディレクトリが無く、
+全セッションで共有する`/tmp/opencode/`があるので、
+その下を`$OPENCODE_SESSION_ID`の値で分けます。
+OpenCodeは既定で外部ディレクトリへの読み書きを許可しているので、
+既定の設定なら権限確認は出ません。
+
+### スクラッチパッドが無い場合の自動承認ディレクトリ
+
+スクラッチパッドが無いClaude Codeのセッションでも権限確認を省きたい場合は、
+`coding-agent-work`をClaude Codeの自動承認ディレクトリに追加してください。
+
+まず`$XDG_RUNTIME_DIR`の値を確認します。
 
 ```bash
 echo $XDG_RUNTIME_DIR
@@ -67,12 +97,10 @@ echo $XDG_RUNTIME_DIR
 
 典型的なデフォルト値:
 
-| ディストリビューション                     | パス                           |
-| ------------------------------------------ | ------------------------------ |
-| systemd搭載Linux (NixOS, Ubuntu, Fedora等) | `/run/user/<uid>`              |
-| macOS                                      | 未設定(`/tmp`にフォールバック) |
-
-### 自動承認ディレクトリの追加
+| ディストリビューション                     | パス                                   |
+| ------------------------------------------ | -------------------------------------- |
+| systemd搭載Linux (NixOS, Ubuntu, Fedora等) | `/run/user/<uid>`                      |
+| macOS                                      | 未設定(OSの一時ディレクトリに戻ります) |
 
 `~/.claude/settings.json`に以下を追加してください。
 `<uid>`は`id -u`の出力に置き換えてください。
@@ -88,11 +116,13 @@ echo $XDG_RUNTIME_DIR
 現時点ではClaude Codeの`additionalDirectories`は環境変数を展開しないため、
 絶対パスで指定する必要があります。
 
-`$XDG_RUNTIME_DIR`が未設定の環境では`/tmp`にフォールバックします。
+### 権限の検証
 
 `/tmp`のように他のユーザと共有するディレクトリの下でも安全に使えるように、
 `coding-agent-work`とその下の`misuzu`が、
 自分の所有する実ディレクトリで他のユーザから書き込めないことを検証します。
+スクラッチパッドを使う場合は`claude-<uid>`からスクラッチパッドまでの各ディレクトリを、
+OpenCodeの一時ディレクトリを使う場合は`opencode`のディレクトリも同じように検証します。
 検証に失敗した場合は、他のユーザに先回りで作成された恐れがあるので、
 何も書き込まずにエラーで終了します。
 

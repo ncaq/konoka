@@ -3,8 +3,7 @@
  * 標準出力を汚さずにSKILL.mdへファイルパスだけを渡すために使います。
  */
 
-import { tmpdir } from "node:os";
-import { FileSystem, Path, Config, Effect, Schema } from "effect";
+import { FileSystem, Path, Effect, Schema } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 import { RespondContextSchema } from "./context-type";
 import { ConversationSchema } from "./conversation";
@@ -20,11 +19,6 @@ export type RespondInfo = typeof RespondInfoSchema.Type;
 
 const RespondInfoJsonSchema = Schema.fromJsonString(RespondInfoSchema, { space: 2 });
 
-const personalWorkDirectory = Config.NonEmptyString("RUNNER_TEMP").pipe(
-  Config.orElse(() => Config.NonEmptyString("XDG_RUNTIME_DIR")),
-  Effect.orElseSucceed(() => tmpdir()),
-);
-
 /** レビュー対応情報を1つのファイルへ書き込み、その絶対パスを返します。 */
 export function writeRespondInfoFile(
   respondInfo: RespondInfo,
@@ -36,8 +30,7 @@ export function writeRespondInfoFile(
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const personalWorkDir = yield* personalWorkDirectory;
-    const baseDirectory = yield* ensurePluginWorkDirectory(personalWorkDir, "misuzu");
+    const baseDirectory = yield* ensurePluginWorkDirectory("misuzu");
     const workDirectory = yield* fs.makeTempDirectory({
       directory: baseDirectory,
       prefix: "respond-info-",
