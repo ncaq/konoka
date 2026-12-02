@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "show-fastfetch",
+  "version": "1.0.0",
+  "description": "Shows the fastfetch output to Claude at session start via SessionStart hook, so it knows which machine and OS it is running on.",
+  "author": {
+    "name": "ncaq",
+    "email": "ncaq@ncaq.net",
+    "url": "https://github.com/ncaq"
+  },
+  "homepage": "https://github.com/ncaq/konoka/tree/master/plugins/show-fastfetch",
+  "repository": "https://github.com/ncaq/konoka",
+  "license": "Apache-2.0",
+  "keywords": ["fastfetch", "environment", "hostname", "hook"]
+}

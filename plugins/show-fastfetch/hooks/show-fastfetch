@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# セッションの開始時に、fastfetchの実行結果をClaudeに見せます。
+# もうサーバで動いているのにサーバにsshしようとしたり、
+# 使っているOSに合わないコマンドを実行しようとしたりするのを防ぐためです。
+# SessionStartフックの標準出力は、そのままClaudeのコンテキストに入ります。
+
+if ! command -v fastfetch &>/dev/null; then
+  echo "Error: fastfetch is not found. Install fastfetch to use show-fastfetch." >&2
+  exit 1
+fi
+
+cat <<'EOS'
+以下の情報はfastfetchの実行結果です。
+今どのようなマシンで動いているか、
+そのマシンが起動時にどのような状態にあるかを示しています。
+特に一行目のユーザ名の`@`の右に書いてあるhostnameと、
+OSの情報を覚えてください。
+EOS
+
+# 表示する項目はユーザのfastfetchの設定に従います。
+# ただし出力は端末ではなくClaudeが読むので、ロゴと色見本は設定に関わらず出力しません。
+# fastfetchの既定の設定では、標準出力が端末ではなくても、
+# ロゴと色見本がエスケープシーケンスと一緒に出力されるためです。
+exec fastfetch --logo none --structure-disabled colors
