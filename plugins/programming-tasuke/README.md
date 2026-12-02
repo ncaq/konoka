@@ -11,6 +11,7 @@ General-purpose programming guidance for AI coding assistants.
 - エラー処理
 - テスト方針
 - 設定を足す基準
+- 機能を外す基準
 - `.gitignore`の生成
 - JSONやYAMLの処理
 - sopsで暗号化されたシークレットの取り扱い
@@ -59,6 +60,7 @@ Claudeが関連するコンテキストを検出すると自動的に参照す�
 | `prefer-yq`           | YAMLやXMLやTOMLやCSVの読み取りや変換に`yq`を使う                                       |
 | `sops`                | sopsで暗号化されたシークレットを復号して会話に出さない                                 |
 | `test`                | テストコードを安易に変更しない、テストデータに依存した実装をしない                     |
+| `try-before-drop`     | 伝聞だけを理由に機能を予防的に外さず、有効にして実際に試す                             |
 | `use-error-info`      | catchやcaseで受け取ったエラーデータをログ等に活用し、安易に捨てない                    |
 
 ### 関連プラグイン
