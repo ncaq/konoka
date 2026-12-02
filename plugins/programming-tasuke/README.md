@@ -10,6 +10,7 @@ General-purpose programming guidance for AI coding assistants.
 - GitHubアクセス方法
 - エラー処理
 - テスト方針
+- 設定を足す基準
 - JSONやYAMLの処理
 - sopsで暗号化されたシークレットの取り扱い
 
@@ -45,17 +46,18 @@ Claude Codeで以下を実行します。
 Claudeが関連するコンテキストを検出すると自動的に参照するため、
 ユーザーが明示的に呼び出す必要はありません。
 
-| スキル                | 内容                                                                |
-| --------------------- | ------------------------------------------------------------------- |
-| `command`             | `cat`, `find`, `grep`, `head`, `tail`の代替ツールの推奨と`rm`の禁止 |
-| `comparison-operator` | 比較は`<`や`<=`を優先し、左から右へ値が大きくなるように書く         |
-| `github`              | GitHubの情報取得・操作で直接URLを叩かずMCPや`gh` CLIを推奨          |
-| `naming-rule`         | `common`や`util`など意味のない単語の禁止、原形単数の推奨            |
-| `prefer-jq`           | JSONの読み取りや変換にPythonなどではなく`jq`を使う                  |
-| `prefer-yq`           | YAMLやXMLやTOMLやCSVの読み取りや変換に`yq`を使う                    |
-| `sops`                | sopsで暗号化されたシークレットを復号して会話に出さない              |
-| `test`                | テストコードを安易に変更しない、テストデータに依存した実装をしない  |
-| `use-error-info`      | catchやcaseで受け取ったエラーデータをログ等に活用し、安易に捨てない |
+| スキル                | 内容                                                                 |
+| --------------------- | -------------------------------------------------------------------- |
+| `command`             | `cat`, `find`, `grep`, `head`, `tail`の代替ツールの推奨と`rm`の禁止  |
+| `comparison-operator` | 比較は`<`や`<=`を優先し、左から右へ値が大きくなるように書く          |
+| `explain-setting`     | 環境変数や設定のフラグは、何を解決するのかを説明できるものだけを足す |
+| `github`              | GitHubの情報取得・操作で直接URLを叩かずMCPや`gh` CLIを推奨           |
+| `naming-rule`         | `common`や`util`など意味のない単語の禁止、原形単数の推奨             |
+| `prefer-jq`           | JSONの読み取りや変換にPythonなどではなく`jq`を使う                   |
+| `prefer-yq`           | YAMLやXMLやTOMLやCSVの読み取りや変換に`yq`を使う                     |
+| `sops`                | sopsで暗号化されたシークレットを復号して会話に出さない               |
+| `test`                | テストコードを安易に変更しない、テストデータに依存した実装をしない   |
+| `use-error-info`      | catchやcaseで受け取ったエラーデータをログ等に活用し、安易に捨てない  |
 
 ### 関連プラグイン
 
