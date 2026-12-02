@@ -42,7 +42,7 @@ kebab-caseにします。
   その設定ファイルの命名規則に従います。
   nix.confはkebab-caseです。
 
-booleanのオプションには`enable`プレフィックスを使います。
+機能を有効にするbooleanのオプションの名前は`enable`にします。
 `enabled`、`isEnabled`、`useXxx`などは使いません。
 
 例: `services.nginx.enable`, `programs.git.enable`
