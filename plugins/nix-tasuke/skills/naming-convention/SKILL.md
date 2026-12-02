@@ -42,10 +42,16 @@ kebab-caseにします。
   その設定ファイルの命名規則に従います。
   nix.confはkebab-caseです。
 
-機能を有効にするbooleanのオプションの名前は`enable`にします。
+モジュールやサービスの全体を有効にするbooleanのオプションの名前は`enable`にします。
+`mkEnableOption`で定義するオプションです。
 `enabled`、`isEnabled`、`useXxx`などは使いません。
 
 例: `services.nginx.enable`, `programs.git.enable`
+
+モジュールの中の一部の機能を切り替えるオプションには、
+`enable`をプレフィックスにした`enableXxx`の形の名前も慣習として使われています。
+
+例: `programs.zsh.enableCompletion`, `networking.enableIPv6`
 
 ## ヘルパー関数
 
