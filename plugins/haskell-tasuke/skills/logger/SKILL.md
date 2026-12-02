@@ -1,0 +1,54 @@
+---
+name: logger
+description: Report progress and status through a MonadLogger logger such as logInfoN instead of writing directly with putStrLn, and keep standard output only for results like file paths or JSON. Use when writing or reviewing Haskell code that prints progress, status messages, or debug output.
+user-invocable: false
+---
+
+# 進捗や状況の報告はロガーで出す
+
+進捗や状況の報告は、`putStrLn`などで直接書かずに、
+[monad-logger](https://hackage.haskell.org/package/monad-logger)の`MonadLogger`のロガーで出してください。
+`logDebugN`、`logInfoN`、`logWarnN`、`logErrorN`などから、内容に合ったレベルを選びます。
+
+標準出力に直接書くのは、ファイルパスやJSONのように、
+他のプログラムやシェルが結果として使うものだけに限ります。
+
+ロガーを使う理由は以下です。
+
+- ログレベルで出し分けられます。
+  普段は進捗だけを見せて、調査するときだけ詳しい情報を出せます。
+- 標準出力を結果の専用に保てます。
+  パイプやコマンド置換で、報告の混ざらない結果だけを受け取れます。
+- 出力先や形式を入口で一括して変えられます。
+  テストではログを捨てたり集めて検査したりできます。
+
+## 関数の型
+
+ログを出す関数は、具体的なモナドに固定せずに、
+`(MonadIO m, MonadLogger m) => ... -> m a`のような制約で書きます。
+[haskell-tasuke:io-monad](../io-monad/SKILL.md)と同じ考えです。
+
+## himariを使う場合
+
+[haskell-tasuke:himari](../himari/SKILL.md)を使うプロジェクトでは、
+`import Himari`で`MonadLogger`とログの関数が使えます。
+`runSimpleEnv`などで`Himari SimpleEnv`の中で動かせば、ログは標準エラー出力に出ます。
+
+`runSimpleEnv`は全てのレベルのログを出します。
+既定ではInfo以上だけを出して、環境変数を立てたときだけDebugも出すようにすると、
+普段は静かに、調査するときは詳しく見られます。
+この設定は`main`の入口で、`runSimpleEnvWith`にログの出力の関数を渡して行います。
+
+```haskell
+main :: IO ()
+main = do
+  debug <- isJust <$> lookupEnv "FOO_DEBUG"
+  let emitLog loc source level message =
+        when (debug || level >= LevelInfo) (defaultLogAction loc source level message)
+  args <- getArgs
+  runSimpleEnvWith emitLog (run args)
+```
+
+関数の名前を`logAction`にすると、himariの`HasLogAction`のアクセサと衝突するので避けます。
+
+テストでログを出したくない場合は`runSimpleNoLogEnv`を使います。
