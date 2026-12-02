@@ -1,6 +1,6 @@
 ---
 name: exception
-description: Do not throw exceptions from pure code with error or throw, give exceptions structured types, and never silently swallow errors in IO. Use when writing or reviewing Haskell error handling, exceptions, or IO code.
+description: Do not throw exceptions from pure code with error or throw, give exceptions structured types, report failures with MonadThrow instead of returning Either, and never silently swallow errors in IO. Use when writing or reviewing Haskell error handling, exceptions, validation or parsing functions, or IO code.
 user-invocable: false
 ---
 
@@ -17,7 +17,7 @@ user-invocable: false
 例外に型が付く点では`error`よりましですが、
 純粋なコードから例外を投げる点は同じなので、やはり推奨しません。
 
-エラーの情報は`MonadThrow`や`Either`などで呼び出し側に伝播させます。
+エラーの情報は、後述のように`MonadThrow`で呼び出し側に伝播させます。
 
 論理的に起こり得ない場所に限り、純粋なコードから例外を投げて構いません。
 そこに到達するほどおかしなことが起きているなら、
@@ -40,6 +40,44 @@ user-invocable: false
 例外の型のフィールドには、`Text`などの文字列型ではなく、
 なるべく状況を表す構造的なデータ型を持たせます。
 循環importが起きる場合は、例外を投げる側で`Text`に変換して構いません。
+
+## 失敗は`Either`より`MonadThrow`で伝える
+
+失敗する可能性のある関数を定義するときは、
+`Either e a`を返すのではなく、
+なるべく`(MonadThrow m) => ... -> m a`の型にして`throwM`で失敗を伝えます。
+検証やパースの関数を新しく書くときに特に当てはまります。
+
+```haskell
+-- 避ける
+parseArchitecture :: Text -> Either UnsupportedArchitecture Architecture
+
+-- 良い
+parseArchitecture :: (MonadThrow m) => Text -> m Architecture
+parseArchitecture "x86_64" = pure X86_64
+parseArchitecture "aarch64" = pure Aarch64
+parseArchitecture other = throwM $ UnsupportedArchitecture other
+```
+
+`IO`などの文脈から呼ぶと`m`がその文脈になるので、
+結果をそのまま束縛でき、`either throwM pure`のような変換が要りません。
+`m`を`Maybe`や`Either SomeException`にすれば純粋なコードからも呼べます。
+その場合は例外は投げられず`Nothing`や`Left`になるので、
+純粋なコードから例外を投げないという原則とも両立します。
+特定の例外型で分岐したい呼び出し側は、
+`try`や`catch`でその型を指定して捕まえます。
+
+失敗が例外的な状況ではなく、呼び出し側が必ず分岐して処理する正常系であれば、
+後述のデータベースの例のように`Maybe`や`Either`を返して構いません。
+
+テストでは`m`を`IO`にして、
+`try`で例外型を捕まえ、得られた`Either`を期待する値と直接比較します。
+そのために例外型には`Eq`のインスタンスも導出しておきます。
+直接比較する理由は[haskell-tasuke:test-equal](../test-equal/SKILL.md)に書いています。
+
+```haskell
+try (parseArchitecture "sparc") `shouldReturn` Left (UnsupportedArchitecture "sparc")
+```
 
 ## エラーを握り潰さない
 
