@@ -23,7 +23,7 @@ PRのタイトルと本文もコミットメッセージと同じ`commit-msg`フ
 このリポジトリの既存のコミットメッセージのスタイルを把握してください。
 コミットがまだ1つも無いリポジトリでは、何も埋め込まれません。
 
-!`git log --ignore-missing --no-merges -20 HEAD`
+!`git log --ignore-missing --no-merges -20 HEAD --`
 
 ## プロジェクト固有の指示
 
