@@ -8,7 +8,8 @@ import type { UnsafeWorkDirectory } from "./work-directory";
 import { EmptyCommitError, writePatch } from "./write-patch";
 
 /**
- * Gitリポジトリを整理して必要なパスをJSON形式で標準出力に出力します。
+ * Gitリポジトリを整理して必要なパスと、
+ * コミットの対象から外れて残る変更をJSON形式で標準出力に出力します。
  * 何もステージできるものが無い場合は失敗します。
  */
 export const prepareCommit: Effect.Effect<
@@ -18,12 +19,12 @@ export const prepareCommit: Effect.Effect<
 > = Effect.gen(function* () {
   const terminal = yield* Terminal.Terminal;
   const workdirPath = yield* createWorkdirPath;
-  const [editmsgPath, patchPath] = yield* Effect.all(
+  const [editmsgPath, { patchPath, unstagedChanges }] = yield* Effect.all(
     [getEditmsgPath(workdirPath), writePatch(workdirPath)],
     {
       concurrency: 2,
     },
   );
-  const report = { editmsgPath, patchPath };
+  const report = { editmsgPath, patchPath, unstagedChanges };
   yield* terminal.display(`${JSON.stringify(report)}\n`);
 });
