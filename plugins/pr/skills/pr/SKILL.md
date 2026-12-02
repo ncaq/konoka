@@ -278,6 +278,10 @@ PR先のリポジトリ(`owner`/`repo`)を指すremoteのremote追跡ブラン�
 異なる場合はforkからのPRなので、
 `git remote -v`でURLが`owner`/`repo`を指すremoteの名前を確かめます。
 
+確認モードの指定が無く、`commits`が`1`の場合は、ここで確認モードを確定します。
+`pr-style`にpull requestテンプレートが埋め込まれていれば`manual`、無ければ`auto`です。
+以降の節の「`manual`確認モードの場合」と「`auto`確認モードの場合」は、ここで確定した確認モードで判断します。
+
 # 一時ファイルへの書き出し
 
 以下は、このスキルが読み込まれた時点で`prepare-editmsg`が出力した、
