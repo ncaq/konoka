@@ -48,7 +48,7 @@ PRのタイトルと本文もコミットメッセージと同じ`commit-msg`フ
 bot(renovateやdependabotなど)が作成したコミットは、スタイルの参考にしません。
 コミットがまだ1つも無いリポジトリでは、何も埋め込まれません。
 
-!`git log --ignore-missing --no-merges -20 HEAD`
+!`git log --ignore-missing --no-merges -20 HEAD --`
 
 ## プロジェクト固有の指示
 
