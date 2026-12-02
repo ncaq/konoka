@@ -108,7 +108,7 @@ describe("createOctokitClient", () => {
         expectedOrigin: "https://api.github.com",
       },
     ])(
-      "$labelの場合、$expectedOriginにリクエストが送られる",
+      "「$label」の場合、`$expectedOrigin`にリクエストが送られる",
       async ({ env, expectedOrigin, expectedPathPrefix }) => {
         const restore = withEnv({ GITHUB_TOKEN: "ghp_test_token", ...env });
         try {
@@ -147,7 +147,7 @@ describe("createOctokitClient", () => {
       { label: "GH_HOST(github.com)", env: { GH_HOST: "github.com" } },
       { label: "GH_HOST(GHE)", env: { GH_HOST: "ghe.example.com" } },
       { label: "デフォルト", env: {} },
-    ])("$labelの場合、APIリクエストのURLにダブルスラッシュが含まれない", async ({ env }) => {
+    ])("「$label」の場合、APIリクエストのURLにダブルスラッシュが含まれない", async ({ env }) => {
       const restore = withEnv({ GITHUB_TOKEN: "ghp_test_token", ...env });
       try {
         const requestedUrls = mockFetchAndCaptureUrls();
