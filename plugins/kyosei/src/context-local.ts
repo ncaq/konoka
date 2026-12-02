@@ -43,19 +43,17 @@ function getDefaultBranchFromGit(
 
 /**
  * リモートURLからGitHubリポジトリ情報の取得を試みます。
- * リモート未設定やURL解析失敗は`Option.none`で表現し、それ以外のエラーはそのまま伝播します。
+ * URL解析失敗は`Option.none`で表現し、それ以外のエラーはそのまま伝播します。
  * リモート名は呼び出し側で解決済みの値を渡し、git呼び出しの重複を避けます。
+ * リモートが未設定の場合は、呼び出し側でリモート名を解決する時点で失敗するので、ここには来ません。
  */
 function tryGetRemoteRepo(
   remoteName: string,
 ): Effect.Effect<Option.Option<RemoteRepo>, Error, ChildProcessSpawner.ChildProcessSpawner> {
   return getRemoteRepo(remoteName).pipe(
     Effect.map(Option.some),
-    // GitHubリポジトリが特定できない正当なケースは`None`に畳んで上位に渡します。
-    Effect.catchTags({
-      NoGitRemotes: () => Effect.succeed(Option.none<RemoteRepo>()),
-      RemoteUrlParseError: () => Effect.succeed(Option.none<RemoteRepo>()),
-    }),
+    // URLをGitHubリポジトリとして解釈できない正当なケースは`None`に畳んで上位に渡します。
+    Effect.catchTag("RemoteUrlParseError", () => Effect.succeed(Option.none<RemoteRepo>())),
   );
 }
 
