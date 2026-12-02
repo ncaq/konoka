@@ -66,6 +66,7 @@ const completeReviewInfo = {
   },
   previousReview,
   incrementalChangeset,
+  claudeSecurity: { effort: "low", base: mergeBaseCommitId },
   failures: [],
 } as const satisfies ReviewInfo;
 
@@ -138,6 +139,7 @@ describe("writeReviewInfoFiles", () => {
       expect(path.basename(filePaths.incrementalChangeset ?? "")).toBe(
         "incremental-changeset.json",
       );
+      expect(path.basename(filePaths.claudeSecurity ?? "")).toBe("claude-security.json");
 
       expect(JSON.parse(yield* fs.readFileString(filePaths.context))).toEqual(
         completeReviewInfo.context,
@@ -178,6 +180,9 @@ describe("writeReviewInfoFiles", () => {
       expect(JSON.parse(yield* fs.readFileString(filePaths.incrementalChangeset ?? ""))).toEqual(
         completeReviewInfo.incrementalChangeset,
       );
+      expect(JSON.parse(yield* fs.readFileString(filePaths.claudeSecurity ?? ""))).toEqual(
+        completeReviewInfo.claudeSecurity,
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -196,6 +201,7 @@ describe("writeReviewInfoFiles", () => {
       expect(filePaths).not.toHaveProperty("conversation");
       expect(filePaths).not.toHaveProperty("previousReview");
       expect(filePaths).not.toHaveProperty("incrementalChangeset");
+      expect(filePaths).not.toHaveProperty("claudeSecurity");
       expect(filePaths).not.toHaveProperty("failures");
       expect(yield* fs.readFileString(filePaths.patch ?? "")).toBe(localReviewInfo.diff);
       expect(yield* fs.readFileString(filePaths.commits ?? "")).toBe(localReviewInfo.commitLog.log);

@@ -62,11 +62,19 @@ export class PrUpdatedDuringCollection extends Data.TaggedError("PrUpdatedDuring
 /** `pulls.listCommits`が一覧を返すコミットの上限。 */
 const maxListedCommits = 250 as const;
 
+/**
+ * ローカル出力で差分の起点を決めるベースブランチの参照。
+ * 差分はHEADと、HEADとこの参照の共通の祖先との間で取ります。
+ */
+export function localBaseRef(context: LocalOutputContext): string {
+  return context.remoteName != null
+    ? `${context.remoteName}/${context.baseBranch}`
+    : context.baseBranch;
+}
+
 /** ローカル出力でdiffとlogに渡すコミットの範囲。 */
 function localRange(context: LocalOutputContext): string {
-  const base =
-    context.remoteName != null ? `${context.remoteName}/${context.baseBranch}` : context.baseBranch;
-  return `${base}...HEAD`;
+  return `${localBaseRef(context)}...HEAD`;
 }
 
 /** diff形式でもファイルごとのpatchからも差分を取得できなかった場合の失敗。 */

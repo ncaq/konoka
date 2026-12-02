@@ -8,6 +8,7 @@ import { IncrementalChangesetSchema } from "./incremental-changeset";
 import { numberDiff } from "./numbered-patch";
 import { type ReviewInfo, ReviewInfoFailureSchema } from "./review-info";
 import {
+  ClaudeSecurityScanSchema,
   ExecutionSchema,
   PrNumberSchema,
   SemVerSchema,
@@ -60,6 +61,7 @@ export const ReviewInfoFilePathsSchema = Schema.Struct({
   conversation: Schema.optionalKey(AbsolutePathSchema),
   previousReview: Schema.optionalKey(AbsolutePathSchema),
   incrementalChangeset: Schema.optionalKey(AbsolutePathSchema),
+  claudeSecurity: Schema.optionalKey(AbsolutePathSchema),
   failures: Schema.optionalKey(Schema.NonEmptyArray(ReviewInfoFailureSchema)),
 } as const);
 
@@ -111,6 +113,8 @@ export function writeReviewInfoFiles(
     const previousReviewPath = path.join(workDirectory, "previous-review.json");
     const incrementalChangesetValue = reviewInfo.incrementalChangeset;
     const incrementalChangesetPath = path.join(workDirectory, "incremental-changeset.json");
+    const claudeSecurityValue = reviewInfo.claudeSecurity;
+    const claudeSecurityPath = path.join(workDirectory, "claude-security.json");
 
     yield* Effect.all(
       [
@@ -144,6 +148,11 @@ export function writeReviewInfoFiles(
           : encodeJson(IncrementalChangesetSchema, incrementalChangesetValue).pipe(
               Effect.flatMap((encoded) => fs.writeFileString(incrementalChangesetPath, encoded)),
             ),
+        claudeSecurityValue == null
+          ? Effect.void
+          : encodeJson(ClaudeSecurityScanSchema, claudeSecurityValue).pipe(
+              Effect.flatMap((encoded) => fs.writeFileString(claudeSecurityPath, encoded)),
+            ),
       ] as const,
       { concurrency: "unbounded" } as const,
     );
@@ -158,6 +167,7 @@ export function writeReviewInfoFiles(
       ...(incrementalChangesetValue == null
         ? {}
         : { incrementalChangeset: incrementalChangesetPath }),
+      ...(claudeSecurityValue == null ? {} : { claudeSecurity: claudeSecurityPath }),
       ...(reviewInfo.failures.length === 0 ? {} : { failures: reviewInfo.failures }),
     } as const);
   });

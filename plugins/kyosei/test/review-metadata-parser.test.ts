@@ -161,6 +161,32 @@ describe("parseFooterMetadata", () => {
         }
       }),
     );
+
+    it.effect("Claude Securityの行があるフッターも往復で復元できる", () =>
+      Effect.gen(function* () {
+        vi.stubEnv("CLAUDECODE", "1");
+        const submission = decodeReviewSubmission(
+          JSON.stringify({
+            ...baseInput,
+            metadata: {
+              model: "claude-opus-4-7",
+              claudeSecurity: { version: "0.13.1", effort: "low", durationSeconds: 33 },
+            },
+          }),
+        );
+
+        const body = yield* buildReviewBody(submission);
+        const restored = parseFooterMetadata(body);
+
+        expect(body).toContain("- Claude Security: 0.13.1 (effort: low, duration: 33s)\n");
+        expect(Option.isSome(restored)).toBe(true);
+        if (Option.isSome(restored)) {
+          expect(restored.value.commit).toBe("a214aef83b6ce8f");
+          expect(restored.value.model).toBe("claude-opus-4-7");
+          expect(restored.value.execution).toBe("Claude Code CLI");
+        }
+      }),
+    );
   });
 
   it.layer(claudeVersionFakeLayer)((it) => {

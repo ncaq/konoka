@@ -25,6 +25,7 @@ import { getConversation } from "./conversation";
 import { describeError } from "./error-description";
 import { getIncrementalChangeset, type IncrementalChangesetSchema } from "./incremental-changeset";
 import { pickPreviousKyoseiReview, type PreviousReviewSchema } from "./previous-review";
+import type { ClaudeSecurityScan } from "./review-schema";
 
 /** 取得に失敗するとパスJSONから省かれるか、一部が欠けるキー。 */
 export const ReviewInfoKeySchema = Schema.Literals([
@@ -32,6 +33,7 @@ export const ReviewInfoKeySchema = Schema.Literals([
   "commits",
   "changesetMetadata",
   "conversation",
+  "claudeSecurity",
 ] as const);
 
 /**
@@ -70,6 +72,11 @@ export interface ReviewInfo {
   readonly conversation?: Conversation;
   readonly previousReview?: typeof PreviousReviewSchema.Type;
   readonly incrementalChangeset?: typeof IncrementalChangesetSchema.Type;
+  /**
+   * Claude Securityでスキャンする変更。
+   * 環境変数でスキャンが有効にされていて、スキャンする変更を決められた場合だけ設定されます。
+   */
+  readonly claudeSecurity?: ClaudeSecurityScan;
   readonly failures: readonly ReviewInfoFailure[];
 }
 

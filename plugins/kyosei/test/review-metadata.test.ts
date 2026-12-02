@@ -69,6 +69,39 @@ describe("decodeReviewSubmission with metadata", () => {
       decodeReviewSubmission(JSON.stringify({ ...baseInput, metadata: { model: "" } })),
     ).toThrow();
   });
+
+  test("metadata.claudeSecurityを受け入れる", () => {
+    const claudeSecurity = {
+      version: "0.13.1",
+      effort: "low",
+      durationSeconds: 33,
+      agentTokens: 83749,
+    } as const;
+    const submission = decodeReviewSubmission(
+      JSON.stringify({ ...baseInput, metadata: { claudeSecurity } }),
+    );
+    expect(submission.metadata?.claudeSecurity).toEqual(claudeSecurity);
+  });
+
+  test("metadata.claudeSecurityはeffortだけでも受け入れる", () => {
+    const submission = decodeReviewSubmission(
+      JSON.stringify({ ...baseInput, metadata: { claudeSecurity: { effort: "high" } } }),
+    );
+    expect(submission.metadata?.claudeSecurity).toEqual({ effort: "high" });
+  });
+
+  test.each([
+    { label: "未知のeffort", claudeSecurity: { effort: "max" } },
+    { label: "effortの欠落", claudeSecurity: { durationSeconds: 1 } },
+    { label: "負の秒数", claudeSecurity: { effort: "low", durationSeconds: -1 } },
+    { label: "小数のトークン数", claudeSecurity: { effort: "low", agentTokens: 1.5 } },
+    { label: "SemVerでないバージョン", claudeSecurity: { effort: "low", version: "latest" } },
+    { label: "未知のプロパティ", claudeSecurity: { effort: "low", unknown: "x" } },
+  ])("metadata.claudeSecurityの「$label」はエラー", ({ claudeSecurity }) => {
+    expect(() =>
+      decodeReviewSubmission(JSON.stringify({ ...baseInput, metadata: { claudeSecurity } })),
+    ).toThrow();
+  });
 });
 
 describe("decodeReviewSubmission with internalErrors", () => {
@@ -232,6 +265,60 @@ describe("buildReviewBody", () => {
         const output = yield* buildReviewBody(submission);
 
         expect(output).toContain("- Merge base: unknown\n");
+      }),
+    );
+
+    it.effect("Claude Securityでスキャンした場合はモデルの次の行に利用量を表示する", () =>
+      Effect.gen(function* () {
+        const submission = decodeReviewSubmission(
+          JSON.stringify({
+            ...baseInput,
+            metadata: {
+              model: "claude-opus-4-7",
+              claudeSecurity: {
+                version: "0.13.1",
+                effort: "low",
+                durationSeconds: 33,
+                agentTokens: 83749,
+              },
+            },
+          }),
+        );
+
+        const output = yield* buildReviewBody(submission);
+
+        expect(output).toContain(
+          [
+            "- Model: claude-opus-4-7",
+            "- Claude Security: 0.13.1 (effort: low, duration: 33s, agent tokens: 83749)",
+            "- Execution: unknown",
+          ].join("\n"),
+        );
+      }),
+    );
+
+    it.effect("Claude Securityの分からない値は省き、バージョンはunknownにする", () =>
+      Effect.gen(function* () {
+        const submission = decodeReviewSubmission(
+          JSON.stringify({ ...baseInput, metadata: { claudeSecurity: { effort: "medium" } } }),
+        );
+
+        const output = yield* buildReviewBody(submission);
+
+        expect(output).toContain("- Claude Security: unknown (effort: medium)\n");
+      }),
+    );
+
+    it.effect("Claude Securityでスキャンしなかった場合は行ごと出さない", () =>
+      Effect.gen(function* () {
+        const submission = decodeReviewSubmission(
+          JSON.stringify({ ...baseInput, metadata: { model: "claude-opus-4-7" } }),
+        );
+
+        const output = yield* buildReviewBody(submission);
+
+        expect(output).not.toContain("Claude Security");
+        expect(output).toContain("- Model: claude-opus-4-7\n- Execution: unknown");
       }),
     );
 

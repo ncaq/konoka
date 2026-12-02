@@ -8,6 +8,9 @@
 - kyosei-action: {{#kyoseiActionLink}}{{>link}}{{/kyoseiActionLink}}
 - Claude Code: {{#claudeCodeLink}}{{>link}}{{/claudeCodeLink}}
 - Model: {{model}}
+{{#claudeSecurity}}
+- Claude Security: {{text}}
+{{/claudeSecurity}}
 - Execution: {{execution}}{{#runUrl}} ([run]({{&runUrl}})){{/runUrl}}
 
 </details>

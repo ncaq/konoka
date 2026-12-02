@@ -139,11 +139,53 @@ export const ReviewCommentSchema = Schema.Struct({
 export const ReviewEventSchema = Schema.Literals(["APPROVE", "COMMENT", "REQUEST_CHANGES"]);
 
 /**
+ * Claude Securityプラグインでのスキャンの深さ。
+ * プラグインのスキャンの`--effort`にそのまま渡します。
+ */
+export const ClaudeSecurityEffortSchema = Schema.Literals(["low", "medium", "high"]);
+
+/**
+ * Claude Securityでスキャンする変更。
+ * Claude Securityはチェックアウトしているコードを読むので、チェックアウトを基準に指定します。
+ *
+ * - `base`: HEADと、HEADとそのコミットの共通の祖先との差分です。
+ *   プラグインのスキャンの`--base`に渡します。
+ * - `commit`: チェックアウトしているそのコミットと、その最初の親との差分です。
+ *   プラグインのスキャンの`--commit`に渡します。
+ */
+export const ClaudeSecurityScanSchema = Schema.Union([
+  Schema.Struct({ effort: ClaudeSecurityEffortSchema, base: Schema.NonEmptyString }),
+  Schema.Struct({ effort: ClaudeSecurityEffortSchema, commit: ShaSchema }),
+]);
+
+export type ClaudeSecurityScan = typeof ClaudeSecurityScanSchema.Type;
+
+/** 0以上の整数。 */
+const NonNegativeIntSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
+/**
+ * Claude Securityでスキャンした時の、スキャンの深さと利用量。
+ * スキャンにかかった分の利用量をレビューから辿れるように、フッターに表示します。
+ *
+ * - `version`: スキャンしたClaude Securityプラグインのバージョンです。
+ * - `durationSeconds`: スキャンにかかった秒数です。
+ * - `agentTokens`: スキャンのエージェントが使ったトークン数です。
+ *   レビューする本体のセッションが使った分は含みません。
+ */
+export const ClaudeSecurityRunSchema = Schema.Struct({
+  version: Schema.optionalKey(SemVerSchema),
+  effort: ClaudeSecurityEffortSchema,
+  durationSeconds: Schema.optionalKey(NonNegativeIntSchema),
+  agentTokens: Schema.optionalKey(NonNegativeIntSchema),
+});
+
+/**
  * LLM が任意で渡すメタデータ。
  * LLM自身しか確実には知らない情報のみ入力を要求します。
  */
 export const ReviewMetadataInputSchema = Schema.Struct({
   model: Schema.optionalKey(Schema.NonEmptyString),
+  claudeSecurity: Schema.optionalKey(ClaudeSecurityRunSchema),
 });
 
 /**

@@ -171,6 +171,9 @@ const metadataBlockParser = pipe(
   P.bind("kyoseiActionVersion", () => labeledLine("kyosei-action")),
   P.bind("claudeCodeVersion", () => labeledLine("Claude Code")),
   P.bind("model", () => labeledLine("Model")),
+  // Claude Securityでスキャンしたレビューにだけある行です。
+  // 利用量を人間が辿るためのもので、前回のレビューの復元には使わないので読み飛ばします。
+  P.apFirst(P.optional(labeledLine("Claude Security"))),
   P.bind("executionInfo", () => executionLineParser),
   P.apFirst(newline),
   P.apFirst(S.string("</details>")),

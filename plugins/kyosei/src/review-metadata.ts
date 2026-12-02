@@ -28,6 +28,7 @@ import { wrapBareUrls } from "./markdown-autolink";
 import reviewMetadataFooterTemplate from "./review-metadata-footer.mustache?raw";
 import reviewMetadataLinkTemplate from "./review-metadata-link.mustache?raw";
 import {
+  type ClaudeSecurityRunSchema,
   ExecutionSchema,
   NonEmptyStringOrUnknownSchema,
   pickNonBlank,
@@ -295,6 +296,27 @@ export function buildFooterView(
 }
 
 /**
+ * Claude Securityでスキャンした場合に、フッターの1行に表示する値を組み立てます。
+ * スキャンしなかった場合は行ごと出さないので`undefined`を返します。
+ *
+ * この行はスキャンにかかった利用量を人間が辿るためのもので、
+ * 前回のレビューを復元する時には読み戻さないため、`MetadataSchema`には含めません。
+ */
+function describeClaudeSecurityRun(
+  run: typeof ClaudeSecurityRunSchema.Type | undefined,
+): { readonly text: string } | undefined {
+  if (run == null) {
+    return undefined;
+  }
+  const details = [
+    `effort: ${run.effort}`,
+    ...(run.durationSeconds == null ? [] : [`duration: ${run.durationSeconds}s`]),
+    ...(run.agentTokens == null ? [] : [`agent tokens: ${run.agentTokens}`]),
+  ] as const;
+  return { text: `${run.version ?? "unknown"} (${details.join(", ")})` } as const;
+}
+
+/**
  * 内部エラーセクションをレンダリングします。
  * `internalErrors`が未指定または空配列の場合は空文字を返し、
  * 呼び出し側で結合時にスキップできるようにします。
@@ -325,6 +347,7 @@ export function buildReviewBody(
       ...view,
       runUrl: view.runUrl?.toString(),
       ...buildLinkedValues(submission, view, serverUrl),
+      claudeSecurity: describeClaudeSecurityRun(submission.metadata?.claudeSecurity),
     };
     // 部分テンプレートは末尾の改行を落として、行の途中に差し込んでも改行が入らないようにします。
     const footer = mustache.render(reviewMetadataFooterTemplate, renderInput, {

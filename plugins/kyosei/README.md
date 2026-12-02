@@ -311,6 +311,112 @@ dependency-reviewerは差分に依存関係の変更が含まれている場合�
 [research@konoka](../research/)プラグインの`/research`スキルに委託します。
 他のレビュースキルも外部情報の調査が必要な場合は同じく`/research`スキルに委託します。
 
+## Claude Securityとの併用
+
+環境変数`KYOSEI_CLAUDE_SECURITY`を設定すると、
+レビュースキルに加えて、
+Anthropic公式の[Claude Securityプラグイン](https://code.claude.com/docs/en/claude-security)でも変更をスキャンします。
+スキャンで見つかった問題は、
+レビュースキルの指摘と同じく`/kyosei`本体が検証と選別をしてから投稿します。
+security-reviewerは置き換えずにそのまま動かします。
+同じ問題を両方が見つけた場合は、本体が1つの指摘にまとめます。
+
+Claude Securityはbetaの外部プラグインで、
+1回のスキャンに数分から数十分の時間と、多くのトークンを使います。
+そのため既定では無効にしていて、この環境変数を設定した場合だけスキャンします。
+設定すると、レビューのたびにスキャンの時間と利用量がかかることを受け入れたものとして、
+Claude Securityがスキャンの前にする確認を省きます。
+
+### 設定値
+
+| 値             | 動作                                                     |
+| -------------- | -------------------------------------------------------- |
+| 未設定か空文字 | スキャンしません。今まで通りのレビューです               |
+| `low`          | 最も浅くスキャンします。時間と利用量も最も少なく済みます |
+| `medium`       | Claude Securityの既定の深さでスキャンします              |
+| `high`         | 最も深くスキャンします。時間と利用量も最も多くかかります |
+
+値はClaude Securityの変更のスキャンの深さ(`--effort`)にそのまま渡します。
+それぞれの深さで何をするかは、Claude Securityのドキュメントを参照してください。
+それ以外の値の場合は、スキャンせずに内部エラーとして報告します。
+
+### 必要なもの
+
+- `claude-security@claude-plugins-official`プラグインがインストールされていて、有効になっていること。
+  kyoseiの`dependencies`には入れていません。
+  依存関係にすると、スキャンを使わない人にもインストールを強いることになるためです。
+- [Dynamic workflows](https://code.claude.com/docs/en/workflows)が使えること。
+  Claude Securityはスキャンのエージェントをこれで動かします。
+  有料プランかAPIで使えますが、Proプランでは`/config`で有効にする必要があります。
+  サブエージェントからは使えないので、スキャンはレビュースキルではなく`/kyosei`本体が起動します。
+- PATH上の`python3`。
+  バージョンの要件はClaude Securityプラグインのドキュメントを参照してください。
+- 非対話モード(`claude -p`)では、
+  `Workflow(claude-security:scan)`の許可ルールか、autoモードであること。
+  どちらも無いと、スキャンのWorkflowの起動が拒否されます。
+- スキャンする変更のコードがチェックアウトされていること。
+  Claude Securityはチェックアウトしているコードを読むためです。
+  - 引数なしのローカルでのレビューでは、
+    レビューと同じく、ベースブランチとの共通の祖先からHEADまでのコミット済みの変更をスキャンします。
+  - PRのURLを渡した場合は、
+    PRのheadか、GitHubがPRのheadをbaseへマージしたコミットをチェックアウトしている場合だけスキャンします。
+    後者はGitHub Actionsの`pull_request`イベントで`actions/checkout`が既定でチェックアウトするコミットです。
+    それ以外のコミットをチェックアウトしている場合は、スキャンせずに内部エラーとして報告します。
+
+これらが揃っていないなどの理由でスキャンできなかった場合も、レビューは止めずに、スキャンの結果無しで続けます。
+GitHubへの投稿では、スキャンできなかった理由を内部エラーとして報告します。
+
+Claude Securityのスキャンは、
+公式のGitHub Actionのようなサンドボックスではなく、
+kyoseiを動かしているClaude Codeのセッションの権限のまま動きます。
+スキャンはレビュー対象のコードを実行することがあり、PRの文章で誘導されることもあります。
+信頼できない人からのPRをレビューする環境では有効にしないでください。
+
+### 利用量の確認
+
+スキャンした場合は、レビューのメタデータに以下のような行が加わります。
+
+```text
+- Claude Security: 0.13.1 (effort: low, duration: 33s, agent tokens: 83749)
+```
+
+順に、Claude Securityプラグインのバージョン、スキャンの深さ、スキャンにかかった秒数、
+スキャンのエージェントが使ったトークン数です。
+分からなかった値は表示しません。
+トークン数には、スキャンの手順を読み込んで進めた`/kyosei`本体の分は含まれません。
+
+ローカルでのレビューでは、同じ内容をターミナルに出力します。
+
+### レポート
+
+スキャンのレポートは、Claude Securityで普通にスキャンした場合と同じく、
+Claude Codeを起動したディレクトリの`CLAUDE-SECURITY-<タイムスタンプ>/`に書き出されます。
+このディレクトリには専用の`.gitignore`が入っているので、うっかりコミットされることはありません。
+
+### GitHub Actionsでの設定
+
+[.github/workflows/kyosei.yml](../../.github/workflows/kyosei.yml)
+のように[kyosei-action](https://github.com/ncaq/kyosei-action)の再利用可能なワークフローを使う場合は、
+`with`に以下の入力を加えます。
+既定のマーケットプレイスとプラグインに加えてClaude Securityのものを渡し、
+スキャンのWorkflowの許可と環境変数を渡します。
+スキャンの分だけ時間がかかるので、タイムアウトも延ばします。
+
+```yaml
+with:
+  marketplace_url: |-
+    https://github.com/ncaq/konoka.git
+    https://github.com/anthropics/claude-plugins-official.git
+  plugin_name: |-
+    kyosei@konoka
+    nix-tasuke@konoka
+    research@konoka
+    claude-security@claude-plugins-official
+  additional_allowed_tools: Workflow(claude-security:scan)
+  settings: '{"env": {"KYOSEI_CLAUDE_SECURITY": "low"}}'
+  timeout-minutes: 120
+```
+
 ## ライセンス
 
 Apache-2.0

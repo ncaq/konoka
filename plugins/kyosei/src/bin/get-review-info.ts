@@ -6,6 +6,7 @@
 import { NodeServices, NodeRuntime } from "@effect/platform-node";
 import { Console, Effect, Option, Schema } from "effect";
 import { Command } from "effect/cli";
+import { addClaudeSecurityScan } from "../claude-security";
 import { prUrlArgument } from "../cli-params";
 import { createOctokitClient } from "../client";
 import { detectReviewContext } from "../context";
@@ -16,7 +17,9 @@ const command = Command.make("get-review-info", { prUrl: prUrlArgument }, ({ prU
   Effect.gen(function* () {
     const octokit = yield* createOctokitClient();
     const context = yield* detectReviewContext(octokit, Option.getOrUndefined(prUrl));
-    const reviewInfo = yield* getReviewInfo(octokit, context);
+    const reviewInfo = yield* getReviewInfo(octokit, context).pipe(
+      Effect.flatMap(addClaudeSecurityScan),
+    );
     const reviewInfoFilePaths = yield* writeReviewInfoFiles(reviewInfo);
     const output = yield* Schema.encodeEffect(Schema.fromJsonString(ReviewInfoFilePathsSchema))(
       reviewInfoFilePaths,
