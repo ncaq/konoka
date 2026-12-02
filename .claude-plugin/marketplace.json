@@ -64,6 +64,10 @@
       "source": "./plugins/rm-to-trash"
     },
     {
+      "name": "show-fastfetch",
+      "source": "./plugins/show-fastfetch"
+    },
+    {
       "name": "web-tasuke",
       "source": "./plugins/web-tasuke"
     }

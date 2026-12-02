@@ -270,17 +270,39 @@
                     )
                   );
                 };
+              # 静的プラグインごとにフックのスクリプトのラッパーへPATHとして付与する追加のランタイム依存。
+              staticPluginRuntimeInputs = {
+                # SessionStartフックがマシンの情報の取得に使う。
+                show-fastfetch = [ pkgs.fastfetch ];
+              };
               # ビルド不要のプラグインをそのままパッケージ化する。
               mkStaticPlugin =
                 pluginName:
+                let
+                  runtimeInputs = staticPluginRuntimeInputs.${pluginName} or [ ];
+                in
                 pkgs.stdenv.mkDerivation {
                   pname = "konoka-plugin-${pluginName}";
                   version = pluginVersionOf pluginName;
                   src = pluginSourceOf pluginName;
+                  nativeBuildInputs = lib.optional (runtimeInputs != [ ]) pkgs.makeWrapper;
                   installPhase = ''
                     runHook preInstall
                     cp -r . $out
                     runHook postInstall
+                  '';
+                  # フックのスクリプトは外部コマンドをPATHから探すため、
+                  # スクリプト本体は無改変のままラップしてランタイム依存をPATHとして付与する。
+                  # PATHの末尾に足すので、
+                  # ユーザの環境に同じコマンドがあればそちらが優先され、
+                  # 無い環境でだけ同梱したものが使われる。
+                  # `hooks/`には`hooks.json`もあるので、実行可能なファイルだけをラップする。
+                  postInstall = lib.optionalString (runtimeInputs != [ ]) ''
+                    for script in "$out"/hooks/*; do
+                      if [ -f "$script" ] && [ -x "$script" ]; then
+                        wrapProgram "$script" --suffix PATH : ${lib.makeBinPath runtimeInputs}
+                      fi
+                    done
                   '';
                 };
               # npmプラグインごとにbinのラッパーへPATHとして付与する追加のランタイム依存。
