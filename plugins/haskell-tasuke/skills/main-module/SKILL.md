@@ -48,7 +48,7 @@ library
 executable foo
   hs-source-dirs: app
   main-is: Main.hs
-  build-depends: foo
+  build-depends: base, foo, himari
 ```
 
 1つのパッケージに複数の実行ファイルがある場合は、
