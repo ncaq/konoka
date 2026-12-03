@@ -26,9 +26,11 @@ user-invocable: false
 高水準の関数でワーカに渡し、
 結果を最後に集める素直な形にします。
 CPUを使う仕事は`pooledForConcurrently`で、
-IOを待つ時間が長い仕事は`forConcurrently`で渡します。
+IOを待つ時間が長い仕事は`pooledForConcurrentlyN`で並行度を明示して渡します。
 `pooledForConcurrently`はワーカの数をcapabilityの数に絞るので、
 IOを待つ仕事に使うと並行度が足りなくなるためです。
+`forConcurrently`のように並行度に上限の無い関数は、
+要素の数が多いとファイルディスクリプタを使い切るので避けます。
 結果は戻り値で集めるのを基本にします。
 ワーカ間で状態を共有する必要がある時は、
 [haskell-tasuke:mutable](../mutable/SKILL.md)の通りSTMの変数を使います。
