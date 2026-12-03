@@ -1,6 +1,6 @@
 ---
 name: logger
-description: Report progress and status through a MonadLogger logger such as logInfoN instead of writing directly with putStrLn, and keep standard output only for results like file paths or JSON. Use when writing or reviewing Haskell code that prints progress, status messages, or debug output.
+description: Report progress and status through a MonadLogger logger instead of writing directly with putStrLn, and keep standard output only for results like file paths or JSON. Use when writing or reviewing Haskell code that prints progress, status messages, or debug output.
 user-invocable: false
 ---
 
@@ -8,7 +8,7 @@ user-invocable: false
 
 進捗や状況の報告は、`putStrLn`などで直接書かずに、
 [monad-logger](https://hackage.haskell.org/package/monad-logger)の`MonadLogger`のロガーで出してください。
-`logDebugN`、`logInfoN`、`logWarnN`、`logErrorN`などから、内容に合ったレベルを選びます。
+Debug、Info、Warn、Errorから、内容に合ったレベルを選びます。
 
 標準出力に直接書くのは、ファイルパスやJSONのように、
 他のプログラムやシェルが結果として使うものだけに限ります。
