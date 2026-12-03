@@ -43,6 +43,7 @@ Haskell開発の知識をカバーします。
 | `io-monad`            | `IO`を直接使わず`MonadIO`/`MonadUnliftIO`を使う方針            |
 | `language-extensions` | Haskellの言語拡張・言語バージョン                              |
 | `lens`                | lensライブラリの使い方とフィールドアクセスの方針               |
+| `logger`              | 進捗の報告を`putStrLn`ではなくロガーで出す方針                 |
 | `low-level`           | Foreignや内部モジュールなどの低レベルな操作を避ける方針        |
 | `main-module`         | `main`を`app/Main.hs`だけに置く方針                            |
 | `megaparsec`          | 複雑な文字列のパースをmegaparsecで書く方針                     |
