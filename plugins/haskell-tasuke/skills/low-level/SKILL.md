@@ -1,6 +1,6 @@
 ---
 name: low-level
-description: Avoid low-level operations in Haskell such as Foreign modules, GHC.Foreign, library Internal modules, and raw ByteString paths. Use public high-level APIs with simple worker-pool concurrency, and consult with measurements before going low-level for speed. Use when writing or optimizing Haskell code for performance, file system traversal, or concurrency.
+description: Avoid low-level operations in Haskell such as Foreign modules, GHC.Foreign, library Internal modules, and raw ByteString paths. Use public high-level APIs with simple high-level concurrency, and consult with measurements before going low-level for speed. Use when writing or optimizing Haskell code for performance, file system traversal, or concurrency.
 user-invocable: false
 ---
 
@@ -23,8 +23,12 @@ user-invocable: false
 
 速度が足りない時も、まず`listDirectory`や`System.Posix.Files`のような公開APIで書きます。
 並列化は、仕事をパスごとなどの単位に分けて、
-`pooledForConcurrently`のような高水準の関数でワーカに渡し、
+高水準の関数でワーカに渡し、
 結果を最後に集める素直な形にします。
+CPUを使う仕事は`pooledForConcurrently`で、
+IOを待つ時間が長い仕事は`forConcurrently`で渡します。
+`pooledForConcurrently`はワーカの数をcapabilityの数に絞るので、
+IOを待つ仕事に使うと並行度が足りなくなるためです。
 ワーカ間で可変な状態を共有する書き方は、
 [haskell-tasuke:mutable](../mutable/SKILL.md)の通り避けます。
 
