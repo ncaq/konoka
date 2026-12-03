@@ -57,7 +57,9 @@ Nixの固定出力のderivationなら、ストアパスも変わりません。
 - `fetchurl`のようにファイルそのもののハッシュで固定するものは、`nix store prefetch-file`で計算します。
 - `fetchFromGitHub`や`fetchzip`のようにアーカイブを展開した後のハッシュで固定するものは、
   `nix store prefetch-file --unpack`か`nix flake prefetch`で計算します。
-- 合うコマンドが分からないものは、ハッシュを`lib.fakeHash`にしてビルドし、エラーに出るハッシュを使います。
+- 合うコマンドが分からないものや、
+  `fetchSubmodules`や`postFetch`のように取得の方法や結果を変える引数を指定しているものは、
+  ハッシュを`lib.fakeHash`にしてビルドし、エラーに出るハッシュを使います。
 
 リポジトリ全体のアーカイブを取得している場合は、
 使っていないファイルが変わるだけでもハッシュが変わります。
