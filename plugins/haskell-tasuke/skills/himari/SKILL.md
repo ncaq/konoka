@@ -83,7 +83,7 @@ importが増えるほど、名前の衝突を避けるための別名や`hiding`
 - aesonの`KeyMap`には、lens-aesonを依存関係に入れない限り、lensの`At`と`Ixed`のインスタンスがありません。
   `fromJSON`で`Map Text Value`に読み替えて扱い、`toJSON`で戻します。
 - 数値の文字列は`readMay`で読めます。
-- `Double`や`Integer`は、`toJSON`でaesonの`Number`にできます。
+- `Integer`や有限の`Double`は、`toJSON`でaesonの`Number`にできます。
 - `Data.List`の`!?`は、lensの`^? ix`で書けます。
 - `ExitCode`はtyped-processの再exportで見えているので、
   `throwM (ExitFailure 1)`で終了コードを指定して終了できます。
