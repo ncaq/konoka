@@ -1,6 +1,6 @@
 ---
 name: low-level
-description: Avoid low-level operations in Haskell such as Foreign modules, GHC.Foreign, library Internal modules, and raw ByteString paths. Use public high-level APIs with simple high-level concurrency, and consult with measurements before going low-level for speed. Use when writing or optimizing Haskell code for performance, file system traversal, or concurrency.
+description: Avoid low-level operations in Haskell such as Foreign modules, GHC.Foreign, and library Internal modules, and avoid choosing raw ByteString paths just for speed. Use public high-level APIs with simple high-level concurrency, and consult with measurements before going low-level for speed. Use when writing or optimizing Haskell code for performance, file system traversal, or concurrency.
 user-invocable: false
 ---
 
