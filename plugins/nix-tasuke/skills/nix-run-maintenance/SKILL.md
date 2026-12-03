@@ -23,12 +23,10 @@ flakeの`packages`に`writeShellApplication`で載せて、
 `writeShellApplication`についてはwriter-functionスキルを参照してください。
 
 ```nix
+# コミットはしない: 生成物の差分を確かめてから、人がコミットの単位を決めるため。
 update-deps = pkgs.writeShellApplication {
   name = "update-deps";
-  runtimeInputs = [
-    pkgs.git
-    pkgs.jq
-  ];
+  runtimeInputs = [ pkgs.git ];
   text = ''
     cd "$(git rev-parse --show-toplevel)"
     "$(nix build --no-link --print-out-paths .#my-package.fetch-deps)" deps.json
@@ -41,6 +39,7 @@ update-deps = pkgs.writeShellApplication {
   `self`や`./.`はストアにコピーされた読み取り専用のソースを指すので、
   書き換える対象には使いません。
 - 使うコマンドは`runtimeInputs`に並べて、実行時の依存を明示します。
+  `nix`は`nix run`で起動した環境のものを使うので並べません。
 - ネットワークを使う処理や作業ツリーを書き換える処理はNixのサンドボックスの中では実行できないので、
   derivationやchecksにはせず、`nix run`で起動するスクリプトにします。
 - スクリプトの中で呼ぶ`nix build`などは、その時点の作業ツリーでflakeを評価し直します。
