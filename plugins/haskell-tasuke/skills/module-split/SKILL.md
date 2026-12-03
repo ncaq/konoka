@@ -1,6 +1,6 @@
 ---
 name: module-split
-description: Split Haskell code into small modules, with one module per validated type, exception types in dedicated modules separate from the code that throws them, and pure logic separate from IO. Use when creating Haskell modules, defining exception types or validated newtypes, or reviewing module structure.
+description: Split Haskell code into small modules, with one module per validated type and exception types in dedicated modules separate from the code that throws them. Use when creating Haskell modules, defining exception types or validated newtypes, or reviewing module structure.
 user-invocable: false
 ---
 
@@ -37,12 +37,7 @@ exportの方針は[haskell-tasuke:export](../export/SKILL.md)に書いていま�
 例外型の数が少なければ1つのモジュールにまとめて構いません。
 循環importが起きる場合は、例外型のモジュールを分けて解消します。
 
-## 純粋な部分とIOの部分を分ける
-
-環境変数からの設定の組み立てや、
-外部コマンドの出力のパースのような純粋な部分は、
-IOを行う部分とは別のモジュールにします。
-純粋なモジュールは外部の環境を用意せずにテストできます。
+## テストもモジュールごとに分ける
 
 テストもテスト対象のモジュールごとに分けます。
 テストモジュールの名前は[haskell-tasuke:test-module-name](../test-module-name/SKILL.md)に従います。
