@@ -24,8 +24,9 @@ user-invocable: false
 
 ## 関数の型
 
-ログを出す関数は、具体的なモナドに固定せずに、
-`(MonadIO m, MonadLogger m) => ... -> m a`のような制約で書きます。
+ログを出す関数は、具体的なモナドに固定せずに、型クラスの制約で書きます。
+ログを出すだけなら`(MonadLogger m) => ... -> m a`にして、
+IOも行うなら`(MonadIO m, MonadLogger m) => ... -> m a`にします。
 [haskell-tasuke:io-monad](../io-monad/SKILL.md)と同じ考えです。
 
 ## himariを使う場合
