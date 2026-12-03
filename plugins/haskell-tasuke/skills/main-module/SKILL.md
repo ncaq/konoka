@@ -1,13 +1,14 @@
 ---
 name: main-module
-description: Define the executable entry point main only in app/Main.hs, keep library modules free of main, and expose a function such as run for Main.hs to call. Use when writing or reviewing Haskell executables, cabal executable stanzas, or where to put main.
+description: Define the executable entry point main only in the file that cabal's main-is points to (app/Main.hs for a single executable), keep library modules free of main, and expose a function such as run for Main.hs to call. Use when writing or reviewing Haskell executables, cabal executable stanzas, or where to put main.
 user-invocable: false
 ---
 
-# `main`は`app/Main.hs`だけに置く
+# `main`は`main-is`が指すファイルだけに置く
 
 実行ファイルのエントリポイントの`main`は、
-cabalの`executable`の`main-is`が指す`app/Main.hs`だけに置いてください。
+cabalの`main-is`が指すファイルだけに置いてください。
+実行ファイルが1つなら`app/Main.hs`です。
 `src/`以下のライブラリのモジュールには`main :: IO ()`を書きません。
 処理の本体は`run`のような関数としてライブラリから公開し、
 `Main.hs`から呼び出します。
