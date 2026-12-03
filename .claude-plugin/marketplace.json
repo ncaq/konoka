@@ -56,6 +56,10 @@
       "source": "./plugins/proofreading-ja"
     },
     {
+      "name": "python-tasuke",
+      "source": "./plugins/python-tasuke"
+    },
+    {
       "name": "research",
       "source": "./plugins/research"
     },
