@@ -29,8 +29,9 @@ CPUを使う仕事は`pooledForConcurrently`で、
 IOを待つ時間が長い仕事は`forConcurrently`で渡します。
 `pooledForConcurrently`はワーカの数をcapabilityの数に絞るので、
 IOを待つ仕事に使うと並行度が足りなくなるためです。
-ワーカ間で可変な状態を共有する書き方は、
-[haskell-tasuke:mutable](../mutable/SKILL.md)の通り避けます。
+結果は戻り値で集めるのを基本にします。
+ワーカ間で状態を共有する必要がある時は、
+[haskell-tasuke:mutable](../mutable/SKILL.md)の通りSTMの変数を使います。
 
 それでも桁違いに遅く、低レベルな操作に降りないと解決しないと考えられる場合は、
 勝手に降りずに、計測値を示してユーザに相談します。
