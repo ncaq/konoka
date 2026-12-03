@@ -20,7 +20,7 @@ user-invocable: false
 
 flakeの`packages`に`writeShellApplication`で載せて、
 `nix run .#<name>`で実行できるようにします。
-`writeShellApplication`についてはwriter-functionスキルを参照してください。
+`writeShellApplication`については[nix-tasuke:writer-function](../writer-function/SKILL.md)を参照してください。
 
 ```nix
 # コミットはしない: 生成物の差分を確かめてから、人がコミットの単位を決めるため。
