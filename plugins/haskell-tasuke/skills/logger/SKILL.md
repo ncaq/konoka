@@ -35,21 +35,4 @@ IOも行うなら`(MonadIO m, MonadLogger m) => ... -> m a`にします。
 `import Himari`で`MonadLogger`とログの関数が使えます。
 `runSimpleEnv`などで`Himari SimpleEnv`の中で動かせば、ログは標準エラー出力に出ます。
 
-`runSimpleEnv`は全てのレベルのログを出します。
-既定ではInfo以上だけを出して、環境変数を立てたときだけDebugも出すようにすると、
-普段は静かに、調査するときは詳しく見られます。
-この設定は`main`の入口で、`runSimpleEnvWith`にログの出力の関数を渡して行います。
-
-```haskell
-main :: IO ()
-main = do
-  debug <- isJust <$> lookupEnv "FOO_DEBUG"
-  let emitLog loc source level message =
-        when (debug || level >= LevelInfo) (defaultLogAction loc source level message)
-  args <- getArgs
-  runSimpleEnvWith emitLog (run args)
-```
-
-関数の名前を`logAction`にすると、himariの`HasLogAction`のアクセサと衝突するので避けます。
-
 テストでログを出したくない場合は`runSimpleNoLogEnv`を使います。
