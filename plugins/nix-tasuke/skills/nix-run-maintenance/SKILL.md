@@ -44,6 +44,9 @@ update-deps = pkgs.writeShellApplication {
   derivationやchecksにはせず、`nix run`で起動するスクリプトにします。
 - スクリプトの中で呼ぶ`nix build`などは、その時点の作業ツリーでflakeを評価し直します。
   前の段階で書き換えたファイルを後の段階に反映させたい時は、この順で呼びます。
+  flakeはGitが追跡していないファイルを評価しないので、
+  スクリプトが新しく作ったファイルを後の段階で使う時は、
+  `git add --intent-to-add`で追跡させてから呼びます。
 
 ## 生成と整形までで終わる
 
