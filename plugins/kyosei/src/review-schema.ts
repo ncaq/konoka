@@ -179,6 +179,7 @@ export const ReviewSubmissionSchema = Schema.Struct({
 
 /** レビュー投稿の結果スキーマ。 */
 export const ReviewSubmissionResultSchema = Schema.Struct({
-  reviewId: PositiveIntSchema,
+  /** 安全な整数の範囲に収まらない場合は省きます。 */
+  reviewId: Schema.optionalKey(PositiveIntSchema),
   htmlUrl: Schema.URLFromString,
 });
