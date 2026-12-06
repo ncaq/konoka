@@ -12,6 +12,7 @@ import { formatReviewCommentBody } from "./review-comment-body";
 import { type InvalidReviewCommentLines, validateCommentLines } from "./review-comment-lines";
 import { buildReviewBody } from "./review-metadata";
 import { ReviewSubmissionSchema, type ReviewSubmissionResultSchema } from "./review-schema";
+import { int64ToSafeInteger } from "./safe-integer";
 import type { DiffFile } from "./unified-diff";
 
 /** `octokit.rest.pulls.createReview`に渡すパラメータ型。 */
@@ -68,7 +69,7 @@ export function submitReview(
     const params = buildCreateReviewParams(submission, body);
     const response = yield* Effect.tryPromise(() => octokit.rest.pulls.createReview(params));
     return {
-      reviewId: response.data.id,
+      reviewId: yield* int64ToSafeInteger(response.data.id),
       htmlUrl: new URL(response.data.html_url),
     };
   });
