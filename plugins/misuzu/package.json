@@ -16,7 +16,7 @@
     "@effect/platform-node": "^4.1.0",
     "effect": "^4.1.0",
     "git-url-parse": "^16.1.0",
-    "octokit": "^5.0.5"
+    "octokit": "^5.0.7"
   },
   "devDependencies": {
     "@effect/language-service": "0.87.5",

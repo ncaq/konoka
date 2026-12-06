@@ -281,6 +281,30 @@ describe("submitReview", () => {
       }),
     );
 
+    it.effect("投稿後にレビューIDが安全な整数に収まらなくても失敗せずhtmlUrlを返す", () =>
+      Effect.gen(function* () {
+        const octokit = {
+          rest: {
+            pulls: {
+              createReview: vi.fn().mockResolvedValue({
+                data: {
+                  id: 2n ** 53n,
+                  html_url: "https://github.com/test-owner/test-repo/pull/42#pullrequestreview-1",
+                },
+              }),
+            },
+          },
+        } as unknown as Octokit;
+        const submission = decodeReviewSubmission(JSON.stringify(validInput));
+        const submissionResult = yield* submitReview(octokit, submission, fixtureDiff);
+
+        expect(submissionResult).not.toHaveProperty("reviewId");
+        expect(submissionResult.htmlUrl).toEqual(
+          new URL("https://github.com/test-owner/test-repo/pull/42#pullrequestreview-1"),
+        );
+      }),
+    );
+
     it.effect("差分のhunkに含まれない行番号ならAPIを呼ばずに失敗する", () =>
       Effect.gen(function* () {
         const octokit = createMockOctokit();

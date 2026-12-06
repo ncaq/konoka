@@ -12,6 +12,7 @@ import { formatReviewCommentBody } from "./review-comment-body";
 import { type InvalidReviewCommentLines, validateCommentLines } from "./review-comment-lines";
 import { buildReviewBody } from "./review-metadata";
 import { ReviewSubmissionSchema, type ReviewSubmissionResultSchema } from "./review-schema";
+import { int64ToSafeInteger } from "./safe-integer";
 import type { DiffFile } from "./unified-diff";
 
 /** `octokit.rest.pulls.createReview`に渡すパラメータ型。 */
@@ -67,10 +68,17 @@ export function submitReview(
     const body = yield* buildReviewBody(submission);
     const params = buildCreateReviewParams(submission, body);
     const response = yield* Effect.tryPromise(() => octokit.rest.pulls.createReview(params));
-    return {
-      reviewId: response.data.id,
-      htmlUrl: new URL(response.data.html_url),
-    };
+    const htmlUrl = new URL(response.data.html_url);
+    // レビューは投稿済みなので、IDを変換できなくても失敗させません。
+    // 失敗させると再実行でレビューが二重に投稿されるためです。
+    return yield* int64ToSafeInteger(response.data.id).pipe(
+      Effect.map((reviewId) => ({ reviewId, htmlUrl }) as const),
+      Effect.catchTag("UnsafeInt64", (error) =>
+        Effect.logWarning(`omit the review ID: ${error.message}`).pipe(
+          Effect.as({ htmlUrl } as const),
+        ),
+      ),
+    );
   });
 }
 
