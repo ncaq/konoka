@@ -53,8 +53,7 @@ export interface DiffHunk extends HunkHeader {
 
 /** ファイルの中身の差分。バイナリにはhunkがありません。 */
 export type FileContent =
-  | { readonly kind: "text"; readonly hunks: readonly DiffHunk[] }
-  | { readonly kind: "binary" };
+  { readonly kind: "text"; readonly hunks: readonly DiffHunk[] } | { readonly kind: "binary" };
 
 /**
  * 1ファイル分の差分。
@@ -493,12 +492,11 @@ const newPathLine: P.Parser<C.Char, HeaderLine> = pipe(
 function renameLine(lead: string, kind: "renameFrom" | "renameTo"): P.Parser<C.Char, HeaderLine> {
   return pipe(
     withRaw(pathLine(lead, "")),
-    P.map(
-      ({ raw, value }): HeaderLine =>
-        Option.match(value, {
-          onNone: () => ({ kind: "other", raw }),
-          onSome: (path) => ({ kind, raw, path }),
-        }),
+    P.map(({ raw, value }): HeaderLine =>
+      Option.match(value, {
+        onNone: () => ({ kind: "other", raw }),
+        onSome: (path) => ({ kind, raw, path }),
+      }),
     ),
   );
 }
@@ -681,13 +679,12 @@ function hunkBody(
   return P.ChainRec.chainRec<C.Char, HunkBodyState, readonly HunkBodyLine[]>(initial, (state) =>
     pipe(
       restOfLine,
-      filterMap(
-        (line): Option.Option<Step> =>
-          pipe(
-            markLine(format, line),
-            Option.flatMap((marked) => advance(state, marked)),
-            Option.map(E.left),
-          ),
+      filterMap((line): Option.Option<Step> =>
+        pipe(
+          markLine(format, line),
+          Option.flatMap((marked) => advance(state, marked)),
+          Option.map(E.left),
+        ),
       ),
       // 配列への変換は本文の長さに比例するため、毎ステップではなく終了が確定した時だけ行います。
       P.alt(() => P.succeed<C.Char, Step>(E.right(Chunk.toReadonlyArray(state.lines)))),

@@ -66,10 +66,10 @@ function readMultiAtLocation(
         Effect.gen(function* () {
           const relativePath = path.join(templateDir, entry);
           const content = yield* readIfExists(path.join(root, relativePath));
-          return Option.map(
-            content,
-            (c): PullRequestTemplate => ({ path: relativePath, content: c }),
-          );
+          return Option.map(content, (c): PullRequestTemplate => ({
+            path: relativePath,
+            content: c,
+          }));
         }),
       ),
       { concurrency: "unbounded" },
