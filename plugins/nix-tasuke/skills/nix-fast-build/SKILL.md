@@ -7,8 +7,7 @@ user-invocable: false
 # nix-fast-build
 
 [Mic92/nix-fast-build](https://github.com/Mic92/nix-fast-build)は、
-[nix-eval-jobs](https://github.com/nix-community/nix-eval-jobs)と
-[nix-output-monitor](https://github.com/maralorn/nix-output-monitor)(nom)を組み合わせて、
+[nix-eval-jobs](https://github.com/nix-community/nix-eval-jobs)で、
 Nix式の評価を並列に実行してビルドするツールです。
 デフォルトではFlakeの`checks`をビルドするので、
 `flake.nix`が適切に設定されていれば、リントとビルドとテストが全て実行されます。
@@ -16,29 +15,17 @@ Nix式の評価を並列に実行してビルドするツールです。
 
 ## 実行方法
 
-手元のターミナルでは以下で実行します。
+オプションを付けずに実行します。
+ターミナルではない環境では、自動でログとして読める表示になります。
 
 ```bash
-nix-fast-build --option eval-cache false --no-link --skip-cached
+nix-fast-build
 ```
 
-Claude CodeやCIのような非対話環境では`--no-nom`を追加します。
-
-```bash
-nix-fast-build --option eval-cache false --no-link --skip-cached --no-nom
-```
-
-- `--option eval-cache false`: 評価キャッシュを無効にします。
-  評価キャッシュはSQLiteで管理されていて、
-  並列に評価するとビジー状態の警告が出て煩わしいことがあるためです。
-- `--no-link`: `result`シンボリックリンクを作りません。
-  checksをビルドすると大量のシンボリックリンクが作られて煩わしいためです。
-  省かれるのはリンクの作成だけで、ビルドは実行されます。
-- `--skip-cached`: バイナリキャッシュ(substituter)に既にあるビルドをスキップします。
-  ローカルのストアにあるかどうかを調べるオプションではありません。
-- `--no-nom`: nomによるビルド出力の表示を無効にします。
-  nomはターミナルの制御シーケンスを使ったリッチな出力をするので、
-  CIのログ、パイプ、非対話シェルのようなターミナルではない環境では表示が崩れます。
+CIのようにビルドした結果をバイナリキャッシュへ上げている環境では、
+`--skip-cached`を付けます。
+ローカルのストアかバイナリキャッシュに出力が既にあるものを、
+ビルドもダウンロードもせずに飛ばします。
 
 ## 新規ファイルがある場合
 
@@ -62,7 +49,7 @@ nix-eval-jobsにはその仕組みがありません。
 `--flake`で評価対象を現在のシステムに限定すると回避できます。
 
 ```bash
-nix-fast-build --flake ".#checks.$(nix eval --raw --impure --expr builtins.currentSystem)" --no-link --skip-cached
+nix-fast-build --flake ".#checks.$(nix eval --raw --impure --expr builtins.currentSystem)"
 ```
 
 `--impure`が必要ですが、`builtins.currentSystem`を取得するだけなので実害はありません。

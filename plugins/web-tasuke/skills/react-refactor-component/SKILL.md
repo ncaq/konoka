@@ -13,7 +13,7 @@ allowed-tools: >-
   Bash(nix build --no-link:*),
   Bash(nix flake check:*),
   Bash(nix fmt:*),
-  Bash(nix-fast-build --no-link:*),
+  Bash(nix-fast-build:*),
   Bash(npm run:*),
   Bash(pnpm run:*),
   Bash(prettier:*),
@@ -86,9 +86,11 @@ web-tasukeプラグインの他のスキルが定めるTypeScriptの規約に違
 
 - パッケージマネージャのスクリプトは、`pnpm lint`のような省略形ではなく、
   `pnpm run lint`のように`run`を付けて実行します。
-- `nix build`と`nix-fast-build`は`--no-link`を最初の引数にして、
+- `nix build`は`--no-link`を最初の引数にして、
   リポジトリの中に`result`のシンボリックリンクを作らないようにします。
   `--out-link`と`-o`は指定しません。
+- `nix-fast-build`はリンクを作らないので、そのまま実行します。
+  `--out-link`は指定しません。
 - `tsc`は`--noEmit`を最初の引数にして、コンパイル結果をリポジトリの中に書き出さないようにします。
 - `biome`は`check`、`format`、`lint`のいずれかのサブコマンドで実行します。
 
