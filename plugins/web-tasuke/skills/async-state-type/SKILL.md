@@ -41,9 +41,7 @@ React Suspenseを使うと、ローディング中はコンポーネントがレ
 ```typescript
 // 良い
 type AsyncState<T> =
-  | { status: "loading" }
-  | { status: "error"; error: Error }
-  | { status: "success"; data: T };
+  { status: "loading" } | { status: "error"; error: Error } | { status: "success"; data: T };
 ```
 
 判別共用体を手書きする代わりに、

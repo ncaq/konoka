@@ -1,6 +1,6 @@
 {
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     flake-parts.url = "github:hercules-ci/flake-parts";
     treefmt-nix = {
       url = "github:numtide/treefmt-nix";
@@ -8,7 +8,7 @@
     };
     # home-managerモジュールの検証にのみ使用する。
     home-manager = {
-      url = "github:nix-community/home-manager/release-26.05";
+      url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -466,7 +466,7 @@
                       home = {
                         username = "konoka-test";
                         homeDirectory = "/home/konoka-test";
-                        stateVersion = "26.05";
+                        stateVersion = "26.11";
                       };
                       programs = {
                         claude-code.enable = true;
@@ -489,8 +489,10 @@
                 generation=${homeConfiguration.activationPackage}
                 # OpenCode側: 代表スキルがホームへ展開されている。
                 test -e "$generation/home-files/.config/opencode/skills/commit/SKILL.md"
-                # Claude Code側: 代表プラグインのパッケージが構成へ取り込まれている。
-                grep -r -q konoka-plugin-commit "$generation/home-path/bin/claude" "$generation/home-files/.claude" 2>/dev/null
+                # Claude Code側: 代表プラグインがpersonal pluginとして`~/.claude/skills/`へ配置され、
+                # konokaのビルド済みパッケージを指している。
+                test "$(readlink -f "$generation/home-files/.claude/skills/commit/.claude-plugin/plugin.json")" \
+                  = "${pluginPackages.commit}/.claude-plugin/plugin.json"
                 touch $out
               '';
 
@@ -547,7 +549,8 @@
                     [
                       # 接頭辞のない名前。
                       ""
-                      "claude-code-home-manager"
+                      # home-managerが生成するプラグインのマニフェスト名。
+                      "hm"
                     ]
                     ++ pluginsProviding server
                   );

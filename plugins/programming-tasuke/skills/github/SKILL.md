@@ -19,7 +19,7 @@ HTMLページは構造化されていないので扱いにくく、
 ツール名のプレフィクスは、MCPサーバの登録方法によって異なります。
 ユーザ設定で直接登録している場合は`mcp__github__`、
 プラグイン経由で登録している場合は`mcp__plugin_<プラグイン名>_github__`
-(例: `mcp__plugin_claude-code-home-manager_github__`)で始まります。
+(例: `mcp__plugin_hm_github__`)で始まります。
 
 主なツールは、`get_file_contents`、`issue_read`、`pull_request_read`、
 `search_code`、`search_issues`、`list_commits`です。
