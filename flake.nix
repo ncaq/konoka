@@ -489,8 +489,10 @@
                 generation=${homeConfiguration.activationPackage}
                 # OpenCode側: 代表スキルがホームへ展開されている。
                 test -e "$generation/home-files/.config/opencode/skills/commit/SKILL.md"
-                # Claude Code側: 代表プラグインのパッケージが構成へ取り込まれている。
-                grep -r -q konoka-plugin-commit "$generation/home-path/bin/claude" "$generation/home-files/.claude" 2>/dev/null
+                # Claude Code側: 代表プラグインがpersonal pluginとして`~/.claude/skills/`へ配置され、
+                # konokaのビルド済みパッケージを指している。
+                test "$(readlink -f "$generation/home-files/.claude/skills/commit/.claude-plugin/plugin.json")" \
+                  = "${pluginPackages.commit}/.claude-plugin/plugin.json"
                 touch $out
               '';
 
