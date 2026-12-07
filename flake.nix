@@ -549,7 +549,8 @@
                     [
                       # 接頭辞のない名前。
                       ""
-                      "claude-code-home-manager"
+                      # home-managerが生成するプラグインのマニフェスト名。
+                      "hm"
                     ]
                     ++ pluginsProviding server
                   );
