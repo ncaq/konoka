@@ -9,6 +9,7 @@ General-purpose programming guidance for AI coding assistants.
 - コマンドの使い分け
 - GitHubアクセス方法
 - エラー処理
+- HTTPのステータスの判定
 - テスト方針
 - 設定を足す基準
 - `.gitignore`の生成
@@ -55,6 +56,7 @@ Claudeが関連するコンテキストを検出すると自動的に参照す�
 | `explain-setting`        | 環境変数や設定のフラグは、何を解決するのかを説明できるものだけを足す                   |
 | `generate-gitignore`     | `.gitignore`は手で書かずに`gh repo gitignore view`で生成して、コマンドをコメントに残す |
 | `github`                 | GitHubの情報取得・操作で直接URLを叩かずMCPや`gh` CLIを推奨                             |
+| `http-status`            | HTTPのステータスは期待する成功と既知の失敗だけを判定して、それ以外は不明として扱う     |
 | `naming-rule`            | `common`や`util`など意味のない単語の禁止、原形単数の推奨                               |
 | `prefer-jq`              | JSONの読み取りや変換にPythonなどではなく`jq`を使う                                     |
 | `prefer-yq`              | YAMLやXMLやTOMLやCSVの読み取りや変換に`yq`を使う                                       |
