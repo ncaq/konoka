@@ -1,12 +1,12 @@
 ---
 name: as-const-satisfies
-description: Use `as const` and `as const satisfies Type` for constant definitions in TypeScript. Use when defining constants, config objects, or string union types.
+description: Use `as const` and `as const satisfies Type` for constant definitions and immutable literals in TypeScript. Use when defining constants, config objects, or string union types, when passing literal arguments or options that are never modified, or when checking a value against a list of allowed candidates.
 user-invocable: false
 ---
 
-# 定数定義には`as const`と`as const satisfies`を使う
+# 定数定義や変更しないリテラルには`as const`と`as const satisfies`を使う
 
-定数定義には基本的に`as const`を付けます。
+定数定義に限らず、変更しないリテラルには基本的に`as const`を付けます。
 リテラル型が保たれて型推論が厳密になり、型の上で`readonly`になるためです。
 実行時にオブジェクトが凍結されるわけではありません。
 
@@ -63,6 +63,54 @@ type DeepReadonly<T> = T extends readonly (infer U)[]
 `as const`にこだわらず、通常の型推論や型注釈で済ませて構いません。
 リテラル型のために可読性を大きく犠牲にする必要はありません。
 
+## 関数へ直接渡すリテラルにも付ける
+
+名前の付いた定数にしないリテラルでも、
+コマンドの引数やオプションのオブジェクトのように、
+関数へ渡して変更しないものには`as const`を付けます。
+受け取る関数を自分で定義する場合は、
+引数の型を`readonly string[]`のように`readonly`にしておきます。
+
+```typescript
+const execFileAsync = promisify(execFile);
+
+async function nix(args: readonly string[]): Promise<string> {
+  const { stdout } = await execFileAsync("nix", args, { encoding: "utf8" } as const);
+  return stdout;
+}
+
+async function nixConfigShow(name: string): Promise<string> {
+  return (await nix(["config", "show", name] as const)).trim();
+}
+```
+
+### 受け取る側の型が可変な配列の場合
+
+`spawn`の`stdio`のように受け取る側の型が可変な配列のAPIには、
+その配列にも、その配列を含むオブジェクトにも`as const`を付けません。
+
+`as const`を付けて名前の付いた定数にしてから渡すと、
+`readonly`な配列は可変な配列の型に渡せないので型エラーになります。
+リテラルを直接渡す場合は型エラーにはなりませんが、
+受け取る側の型に合わせて`readonly`の付かないタプルに推論されるので、
+付ける意味がありません。
+
+```typescript
+// 避ける
+const stdio = ["ignore", logFd, logFd] as const;
+spawn(process.execPath, [scriptPath] as const, { detached: true, stdio });
+
+// 良い
+spawn(process.execPath, [scriptPath] as const, {
+  detached: true,
+  stdio: ["ignore", logFd, logFd],
+});
+```
+
+オブジェクトの`readonly`なプロパティは可変なプロパティの型にも渡せるので、
+`rm(path, { force: true } as const)`のようなオプションのオブジェクトには付けられます。
+問題になるのは配列だけです。
+
 ## 文字列ユニオン型は`as const`配列から導く
 
 文字列ユニオン型は直接書かず、
@@ -79,8 +127,41 @@ type Foo = (typeof fooValues)[number];
 
 配列として値を持っていれば、
 バリデーションのように実行時にも値の列挙が必要な場合に再利用できます。
-特に`includes`で型を絞り込みやすいのが利点です。
 
 実行時の列挙が今は必要ない場合も、一貫性のためにこの書き方に統一します。
 後から実行時に値が必要になっても書き換えが発生せず、
 コードベースに2つの書き方が混在することも防げます。
+
+## 値の候補を比較で列挙している所も配列から型を導く
+
+`mode !== "auto" && mode !== "always"`のように、
+値の候補を比較で列挙して検査している所も、
+`as const`配列から型を導いて検査する形に書き換えます。
+型を定義していない所では、
+文字列ユニオン型の規則が当てはまると気付きにくいので注意してください。
+
+```typescript
+// 避ける
+if (mode !== "auto" && mode !== "always") {
+  throw new Error(`mode must be 'auto' or 'always', got '${mode}'`);
+}
+
+// 良い
+const modes = ["auto", "always"] as const;
+type Mode = (typeof modes)[number];
+
+function parseMode(value: string): Mode {
+  const mode = modes.find((m) => m === value);
+  if (mode == null) {
+    throw new Error(`mode must be one of ${modes.join(", ")}, got '${value}'`);
+  }
+  return mode;
+}
+```
+
+未検証の`string`の検査には、`includes`ではなく`find`を使います。
+`modes.includes(value)`は引数の型が`Mode`なので、
+`string`の値を渡すと型エラーになります。
+また`includes`は型を絞り込まないので、
+`includes`で調べた後も値の型は変わりません。
+`find`なら見つけた要素を`Mode`の型で受け取れます。
