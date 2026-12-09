@@ -37,6 +37,12 @@ Claude Codeで以下を実行します。
 }
 ```
 
+## 要件
+
+- [commitプラグイン](../commit/README.md)。
+  カタカナ語の語尾の長音を、commitプラグインのcommit-styleスキルの規則に揃えるため、
+  プラグインの依存関係として指定しています。
+
 ## 使い方
 
 Claude Codeで`/proofreading-ja`スキルを呼び出してください。
