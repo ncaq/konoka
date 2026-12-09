@@ -9,6 +9,7 @@ General-purpose programming guidance for AI coding assistants.
 - コマンドの使い分け
 - GitHubアクセス方法
 - エラー処理
+- 外部呼び出しの再試行
 - テスト方針
 - 設定を足す基準
 - `.gitignore`の生成
@@ -52,6 +53,7 @@ Claudeが関連するコンテキストを検出すると自動的に参照す�
 | ------------------------ | -------------------------------------------------------------------------------------- |
 | `command`                | `cat`, `find`, `grep`, `head`, `tail`の代替ツールの推奨と`rm`の禁止                    |
 | `comparison-operator`    | 比較は`<`や`<=`を優先し、左から右へ値が大きくなるように書く                            |
+| `consistent-retry`       | 同じ種類の外部呼び出しは共通の関数で再試行し、失敗した時の扱いもそろえる               |
 | `explain-setting`        | 環境変数や設定のフラグは、何を解決するのかを説明できるものだけを足す                   |
 | `generate-gitignore`     | `.gitignore`は手で書かずに`gh repo gitignore view`で生成して、コマンドをコメントに残す |
 | `github`                 | GitHubの情報取得・操作で直接URLを叩かずMCPや`gh` CLIを推奨                             |
