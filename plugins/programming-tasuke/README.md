@@ -15,6 +15,7 @@ General-purpose programming guidance for AI coding assistants.
 - 固定したリビジョンの更新
 - JSONやYAMLの処理
 - sopsで暗号化されたシークレットの取り扱い
+- 認証情報の送り先の検証
 
 など、
 おおよその開発環境で共通して役立つ知識を扱います。
@@ -52,6 +53,7 @@ Claudeが関連するコンテキストを検出すると自動的に参照す�
 | ------------------------ | -------------------------------------------------------------------------------------- |
 | `command`                | `cat`, `find`, `grep`, `head`, `tail`の代替ツールの推奨と`rm`の禁止                    |
 | `comparison-operator`    | 比較は`<`や`<=`を優先し、左から右へ値が大きくなるように書く                            |
+| `credential-destination` | 外部の応答が示すURLへ認証情報を送る前に、利用者が設定した相手か許可した相手か検証する  |
 | `explain-setting`        | 環境変数や設定のフラグは、何を解決するのかを説明できるものだけを足す                   |
 | `generate-gitignore`     | `.gitignore`は手で書かずに`gh repo gitignore view`で生成して、コマンドをコメントに残す |
 | `github`                 | GitHubの情報取得・操作で直接URLを叩かずMCPや`gh` CLIを推奨                             |
