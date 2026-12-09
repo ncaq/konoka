@@ -8,6 +8,7 @@ General-purpose programming guidance for AI coding assistants.
 - 命名規則
 - コマンドの使い分け
 - GitHubアクセス方法
+- GitHub Actionsの複雑な処理の書き方
 - エラー処理
 - テスト方針
 - 設定を足す基準
@@ -55,6 +56,7 @@ Claudeが関連するコンテキストを検出すると自動的に参照す�
 | `explain-setting`        | 環境変数や設定のフラグは、何を解決するのかを説明できるものだけを足す                   |
 | `generate-gitignore`     | `.gitignore`は手で書かずに`gh repo gitignore view`で生成して、コマンドをコメントに残す |
 | `github`                 | GitHubの情報取得・操作で直接URLを叩かずMCPや`gh` CLIを推奨                             |
+| `github-script`          | GitHub Actionsの複雑な`run`はTypeScriptで書いて`actions/github-script`から呼ぶ         |
 | `naming-rule`            | `common`や`util`など意味のない単語の禁止、原形単数の推奨                               |
 | `prefer-jq`              | JSONの読み取りや変換にPythonなどではなく`jq`を使う                                     |
 | `prefer-yq`              | YAMLやXMLやTOMLやCSVの読み取りや変換に`yq`を使う                                       |
