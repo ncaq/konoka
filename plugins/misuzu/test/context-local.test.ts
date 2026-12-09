@@ -103,6 +103,21 @@ describe("findPrForCurrentBranch", () => {
     ),
   );
 
+  // ローカルのbareリポジトリなどをリモートにしている場合は、
+  // GitHub APIを呼ばずにPRが特定できないものとして扱います。
+  it.effect.each(["/tmp/repo.git", "file:///tmp/repo.git"])("リモートが%sならNoneを返す", (url) =>
+    Effect.gen(function* () {
+      const pr = yield* findPrForCurrentBranch(dummyOctokit);
+      expect(Option.isNone(pr)).toBe(true);
+    }).pipe(
+      Effect.provide(
+        fakeChildProcessSpawner(
+          gitHandler({ ...githubGitOutputs, "git remote get-url origin": `${url}\n` }),
+        ),
+      ),
+    ),
+  );
+
   it.effect("gitリモートが1つもない場合はNoneを返す", () =>
     Effect.gen(function* () {
       const pr = yield* findPrForCurrentBranch(dummyOctokit);
