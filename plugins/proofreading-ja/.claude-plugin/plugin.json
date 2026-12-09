@@ -3,6 +3,7 @@
   "name": "proofreading-ja",
   "version": "1.0.1",
   "description": "Fix typos, grammar, readability, and notation consistency in Japanese text. Use when the user wants to proofread or edit Japanese text.",
+  "dependencies": ["commit"],
   "author": {
     "name": "ncaq",
     "email": "ncaq@ncaq.net",

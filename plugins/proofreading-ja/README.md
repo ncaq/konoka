@@ -37,6 +37,12 @@ Claude Codeで以下を実行します。
 }
 ```
 
+## 要件
+
+- [commitプラグイン](../commit/README.md)。
+  英語の技術用語の訳し方の規則を、commitプラグインのcommit-styleスキルから参照するため、
+  プラグインの依存関係として指定しています。
+
 ## 使い方
 
 Claude Codeで`/proofreading-ja`スキルを呼び出してください。
