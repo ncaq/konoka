@@ -59,10 +59,6 @@ let serializerOptions: JsonSerializerOptions =
         .AddToJsonSerializerOptions options
 
     options
-
-/// 値をJSON文字列へ直列化する。ファイルとして書き出すため末尾に改行を付ける。
-let serialize<'T> (value: 'T) : string =
-    JsonSerializer.Serialize(value, serializerOptions) + "\n"
 ```
 
 - `JsonFSharpOptions`は`JsonFSharpOptions.Default().With...`のフルーエントビルダーで設定し、
@@ -96,22 +92,15 @@ FSharp.SystemTextJsonの既定では、
 `null`として書かれた欄を`Some`の中身として読もうとします。
 `int option`の欄では失敗し、`string option`の欄では`Some null`になります。
 
-## JSONの`null`を読んだ結果を検査する
+## 読んだ結果が`null`ならその場で失敗させる
 
 FSharp.SystemTextJsonを組み込んでいれば、
 JSONの`null`だけの入力をレコードやF#のリストとして読むと失敗します。
-しかし配列や`string`として読むと、
-`JsonSerializer.Deserialize`は失敗せずに`null`を返します。
+しかし配列や`string`のような.NETの参照型として読むと、
+失敗せずに`null`が返ります。
+`JsonSerializer.Deserialize`でも`ReadFromJsonAsync`でも同じです。
+
 F#のコードは値が`null`にならない前提で書くので、
-そのまま渡すと離れた所で`NullReferenceException`になります。
-型を問わない読み込みの関数では検査して、その場で失敗させます。
-
-```fsharp
-/// JSON文字列を値へ読む。
-let deserialize<'T> (json: string) : 'T =
-    let value = JsonSerializer.Deserialize<'T>(json, serializerOptions)
-
-    match box value with
-    | null -> raise (JsonException "JSONがnullです")
-    | _ -> value
-```
+`null`をそのまま渡すと離れた所で`NullReferenceException`になります。
+`null`が返りうる型として読むときは、
+読んだ所で結果を確かめて、その場で失敗させます。
