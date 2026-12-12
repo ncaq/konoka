@@ -71,12 +71,15 @@ main step、post step、バックグラウンドで動かす処理を、
 
 ```typescript
 // index.ts
+import { getState, saveState } from "@actions/core";
 import { post } from "./post.ts";
 import { setup } from "./setup.ts";
 
 if (getState("isPost") === "true") {
   await post();
 } else {
+  // post stepとして起動されたときに見分けられるように、main stepで印を保存します。
+  saveState("isPost", "true");
   await setup();
 }
 ```
