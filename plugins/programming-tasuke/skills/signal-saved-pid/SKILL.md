@@ -38,6 +38,7 @@ PIDファイルが残ったまま終了すると、
 
 - ESRCHは対象のプロセスが存在しないことを表します。確かめてから送るまでの間に終了した場合などなので、既に終了していたと扱って構いません。
 - EPERMのような他の失敗は、権限が無いなど、対象が終了したとは限らない失敗です。エラーデータを含めて警告やログに残します。
+  対象はまだ動いているかもしれないので、PIDファイルは消さずに残します。
 
 シェルの`kill`は、どちらの失敗でも同じ終了コードを返します。
 シェルでは`kill`のエラーメッセージを捨てずにログに残して、後で原因を区別できるようにしてください。
@@ -95,11 +96,12 @@ async function stop(pid: number, pidPath: string): Promise<void> {
   try {
     process.kill(pid, "SIGTERM");
   } catch (err) {
-    if (hasErrorCode(err, "ESRCH")) {
-      console.info(`${pid}は既に終了していました`);
-    } else {
+    if (!hasErrorCode(err, "ESRCH")) {
+      // 対象はまだ動いているかもしれないので、PIDファイルは残します。
       console.warn(`${pid}を止められませんでした: ${String(err)}`);
+      return;
     }
+    console.info(`${pid}は既に終了していました`);
   }
   // SIGTERMの既定の動作で終了すると、対象は自分でPIDファイルを消せません。
   await rm(pidPath, { force: true });
