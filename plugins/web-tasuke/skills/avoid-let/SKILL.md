@@ -1,6 +1,6 @@
 ---
 name: avoid-let
-description: Avoid let in TypeScript/JavaScript. Extract the computation of a value into a function and bind its result with const. Use when writing or reviewing code that declares variables with let, such as assigning inside try/catch or if/else, remembering the last error in a retry loop, or holding a temporary directory set up in beforeEach.
+description: Avoid let in TypeScript/JavaScript. Extract the computation of a value into a function and bind its result with const. Use when writing or reviewing code that declares variables with let, such as assigning inside try/catch or if/else, tracking the current item while walking a chain in a loop, or holding a temporary directory set up in beforeEach.
 user-invocable: false
 ---
 
@@ -55,43 +55,32 @@ ESLintの`prefer-const`ルールでも検出できます。
 - `try`の結果を受ける`let`は、`try`ごと関数に分けて、`try`と`catch`のそれぞれから値を`return`します。
   上の例がこれです。
 - 条件によって値を変える`let`は、条件演算子にするか、`if`や`switch`の分岐ごとに`return`する関数に分けます。
-- 再試行のループで最後のエラーを覚えておく`let`は、再帰する関数にします。
+- 親や原因を順に辿るループで、今の対象を持ち越す`let`は、再帰する関数の引数にします。
 - テストの`beforeEach`で一時ディレクトリなどを入れておく`let`は、作って渡して後始末までする関数にします。
 - ループで値を積み上げる`let`は、[avoid-for](../avoid-for/SKILL.md)に従って高階関数で書きます。
 
 `let`を`const`の配列やオブジェクトに置き換えて中身を書き換えるのは、
 再代入を変更に言い換えただけなので避けます。
 
-### 再試行のループ
+### 順に辿るループ
 
-ループの回数やエラーのように反復の間で変わる値は、
+親や原因を順に辿るループで、今どこを見ているかのように反復の間で変わる値は、
 `let`で持ち越さずに、再帰する関数の引数で次の呼び出しに渡します。
-再試行の回数は少ないので、再帰の深さは問題になりません。
+辿る段数が少ない処理なら、再帰の深さは問題になりません。
 
 ```typescript
 // 避ける
-async function retry<T>(f: () => Promise<T>, retries: number): Promise<T> {
-  let lastError: unknown;
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    try {
-      return await f();
-    } catch (err) {
-      lastError = err;
-    }
+function rootCause(err: unknown): unknown {
+  let current = err;
+  while (current instanceof Error && current.cause != null) {
+    current = current.cause;
   }
-  throw lastError;
+  return current;
 }
 
 // 良い
-async function retry<T>(f: () => Promise<T>, retries: number): Promise<T> {
-  try {
-    return await f();
-  } catch (err) {
-    if (retries <= 0) {
-      throw err;
-    }
-    return retry(f, retries - 1);
-  }
+function rootCause(err: unknown): unknown {
+  return err instanceof Error && err.cause != null ? rootCause(err.cause) : err;
 }
 ```
 
