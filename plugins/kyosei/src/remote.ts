@@ -5,8 +5,9 @@
 import { Data, Effect, Option } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 import gitUrlParse from "git-url-parse";
+import { getClientWebHost } from "./client";
 import { commandString } from "./command";
-import { type EnvVarInvalidUrl, getGitHubHostname } from "./github-host";
+import type { EnvVarInvalidUrl } from "./github-host";
 
 /**
  * リモートリポジトリの情報。
@@ -33,16 +34,6 @@ export class RemoteUrlParseError extends Data.TaggedError("RemoteUrlParseError")
  * URLのホストが実際の接続先と一致するとは限らないので含めません。
  */
 const directHostProtocolSet: ReadonlySet<string> = new Set(["git", "https"]);
-
-/**
- * ホスト名を比較用に正規化します。
- * ホスト名は大文字小文字を区別しません。
- * APIホストのapi.github.comはwebホストとしてはgithub.comに読み替えます。
- */
-function normalizeHostname(hostname: string): string {
-  const lower = hostname.toLowerCase();
-  return lower === "api.github.com" ? "github.com" : lower;
-}
 
 /**
  * 現在のブランチのupstream設定からリモート名を取得します。
@@ -125,9 +116,11 @@ export function getRemoteRepo(
     }
     // GitHub以外のホストのURLをそのまま使うと、
     // 接続先のGitHubの同名のリポジトリを誤って対象にしてしまいます。
+    // 比べる相手は、APIクライアントが実際に接続するホストです。
+    // ホスト名は大文字小文字を区別しません。
     if (directHostProtocolSet.has(parsed.protocol)) {
-      const githubHostname = yield* getGitHubHostname();
-      if (normalizeHostname(parsed.resource) !== normalizeHostname(githubHostname)) {
+      const clientHost = yield* getClientWebHost();
+      if (parsed.resource.toLowerCase() !== clientHost.toLowerCase()) {
         return yield* new RemoteUrlParseError({ url });
       }
     }

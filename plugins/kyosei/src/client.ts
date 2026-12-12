@@ -103,6 +103,18 @@ function getGitHubBaseUrl(): Effect.Effect<URL, EnvVarNotSet | EnvVarInvalidUrl>
 }
 
 /**
+ * クライアントが向くGitHubのwebホスト名を返します。
+ * baseUrl関連の環境変数が一切未設定の場合はデフォルトのgithub.comです。
+ * APIホストのapi.github.comはwebホストとしてはgithub.comに読み替えます。
+ */
+export function getClientWebHost(): Effect.Effect<string, EnvVarInvalidUrl> {
+  return getGitHubBaseUrl().pipe(
+    Effect.map((url) => (url.hostname === "api.github.com" ? "github.com" : url.hostname)),
+    Effect.catchTag("EnvVarNotSet", () => Effect.succeed("github.com")),
+  );
+}
+
+/**
  * 既知の環境変数一覧からGitHubトークンを探して`GitHubAuthOptions`に加工します。
  */
 function getGitHubAuthOptionsFromEnvironment(): Option.Option<GitHubAuthOptions> {
