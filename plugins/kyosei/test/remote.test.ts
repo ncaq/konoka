@@ -210,6 +210,12 @@ describe("getRemoteRepo", () => {
     return expectTestRepo("https://github.com/test-owner/test-repo.git");
   });
 
+  // GitHub Enterprise Cloud with data residencyは、APIのホストがwebのホストの先頭にapi.を付けたものです。
+  it.effect("GITHUB_API_URLがapi.SUBDOMAIN.ghe.comならSUBDOMAIN.ghe.comのURLを解析する", () => {
+    stubHostEnvironment({ GITHUB_API_URL: "https://api.octocorp.ghe.com" });
+    return expectTestRepo("https://octocorp.ghe.com/test-owner/test-repo.git");
+  });
+
   // `GH_HOST`はURLではなくホストなので、ポートを含むことがあります。
   it.effect("GH_HOSTがポートを含んでいても同じホストのURLを解析する", () => {
     stubHostEnvironment({ GH_HOST: "ghe.example.com:8443" });

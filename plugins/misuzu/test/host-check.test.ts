@@ -68,6 +68,14 @@ describe("verifyContextHost", () => {
     expect(() => Effect.runSync(verifyContextHost(githubContext("github.com")))).not.toThrow();
   });
 
+  // GitHub Enterprise Cloud with data residencyは、APIのホストがwebのホストの先頭にapi.を付けたものです。
+  test("GITHUB_API_URLがapi.SUBDOMAIN.ghe.comの場合はSUBDOMAIN.ghe.comのURLが成功する", () => {
+    stubBaseUrlEnvironment({ GITHUB_API_URL: "https://api.octocorp.ghe.com" });
+    expect(() =>
+      Effect.runSync(verifyContextHost(githubContext("octocorp.ghe.com"))),
+    ).not.toThrow();
+  });
+
   test("hostを持たないローカルコンテキストでは何も検証しない", () => {
     stubBaseUrlEnvironment({ GITHUB_SERVER_URL: "https://ghe.example.com" });
     expect(() => Effect.runSync(verifyContextHost(localContext))).not.toThrow();
