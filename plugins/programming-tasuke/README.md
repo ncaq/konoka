@@ -16,6 +16,7 @@ General-purpose programming guidance for AI coding assistants.
 - `.gitignore`の生成
 - 固定したリビジョンの更新
 - JSONやYAMLの処理
+- 保存したPIDへのシグナルの送り方
 - sopsで暗号化されたシークレットの取り扱い
 
 など、
@@ -62,6 +63,7 @@ Claudeが関連するコンテキストを検出すると自動的に参照す�
 | `no-section-comment`     | ファイルや関数の中を区切りのコメントで分けず、関数やモジュールに分けて名前で表す       |
 | `prefer-jq`              | JSONの読み取りや変換にPythonなどではなく`jq`を使う                                     |
 | `prefer-yq`              | YAMLやXMLやTOMLやCSVの読み取りや変換に`yq`を使う                                       |
+| `signal-saved-pid`       | 保存したPIDへシグナルを送る前に、そのプロセスがまだ動いていて同じプロセスかを確かめる  |
 | `sops`                   | sopsで暗号化されたシークレットを復号して会話に出さない                                 |
 | `test`                   | テストコードを安易に変更しない、テストデータに依存した実装をしない                     |
 | `update-pinned-revision` | 固定したリビジョンは中身が同じでも最新へ進め、改名されたリポジトリ名を揃える           |
