@@ -98,7 +98,9 @@ Node.jsは`tsconfig.json`を読みません。
 
 GitHub Actionsのランナーは、JavaScript actionのために`npm install`を実行せず、
 `@actions/core`のようなライブラリも提供しません。
-バンドルせずに動かすなら、実行時の依存は持てません。
+実行時の依存を使うには、依存ごとバンドルするか、`node_modules`をコミットする必要があります。
+`node_modules`のコミットは、依存を更新するたびに中身を確かめられない大量の差分が入るので避けます。
+バンドルせずに動かすなら、実行時の依存は持たないようにします。
 
 - `node:fs/promises`のようなNode.jsの組み込みモジュールだけで書きます。
 - `@actions/core`の機能をわずかしか使わないなら、
