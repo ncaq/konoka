@@ -13,7 +13,8 @@ import { getRemoteName, getRemoteRepo, type RemoteRepo } from "./remote";
 
 /**
  * リモートURLからGitHubリポジトリ情報の取得を試みます。
- * URL解析失敗は`Option.none`で表現し、それ以外のエラーはそのまま伝播します。
+ * URLをクライアントの向き先のGitHubのリポジトリとして解釈できない場合は`Option.none`で表現し、
+ * 環境変数の設定の誤りなどそれ以外のエラーはそのまま伝播します。
  * リモート名は呼び出し側で解決済みの値を渡し、git呼び出しの重複を避けます。
  * リモートが未設定の場合は、呼び出し側がリモート名を解決する時点で`Option.none`に畳むので、ここには来ません。
  */
