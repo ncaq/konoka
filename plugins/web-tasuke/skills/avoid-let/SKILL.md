@@ -24,7 +24,7 @@ try {
 }
 
 // 良い
-async function tryFetchConfig(url: string): Promise<Config | undefined> {
+async function tryFetchConfig(url: URL): Promise<Config | undefined> {
   try {
     return await fetchConfig(url);
   } catch (err) {
