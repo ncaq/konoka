@@ -33,24 +33,25 @@ user-invocable: false
 
 ```typescript
 // 避ける
-async function setup(): Promise<void> {
-  // ---- 入力を読む ----
-  const serverUrl = new URL(getInput("server-url"));
-  const audience = getInput("audience");
+async function reportDuration(logPath: string): Promise<void> {
+  // ---- 記録を読む ----
+  const text = await readFile(logPath, "utf8");
+  const durations = text.trim().split("\n").map(Number);
 
-  // ---- トークンを取得する ----
-  const response = await fetch(tokenRequestUrl(audience));
-  const { value: token } = await response.json();
+  // ---- 集計する ----
+  const total = durations.reduce((sum, duration) => sum + duration, 0);
+  const mean = total / durations.length;
 
-  // ---- netrcを書く ----
-  await writeFile(netrcPath, `machine ${serverUrl.hostname} password ${token}\n`);
+  // ---- 結果を表示する ----
+  console.log(`total: ${total}ms`);
+  console.log(`mean: ${mean}ms`);
 }
 
 // 使う
-async function setup(): Promise<void> {
-  const input = readInput();
-  const token = await fetchToken(input.audience);
-  await writeNetrc(input.serverUrl, token);
+async function reportDuration(logPath: string): Promise<void> {
+  const durations = await readDuration(logPath);
+  const summary = summarize(durations);
+  printSummary(summary);
 }
 ```
 
