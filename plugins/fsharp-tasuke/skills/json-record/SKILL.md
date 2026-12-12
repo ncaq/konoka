@@ -98,12 +98,13 @@ FSharp.SystemTextJsonの既定では、
 
 ## JSONの`null`を読んだ結果を検査する
 
-`JsonSerializer.Deserialize`は、
-JSONの`null`だけの入力を読むと、
-F#のレコードの型を指定していても`null`を返します。
-F#のレコードは`null`にならない前提で扱われるので、
+FSharp.SystemTextJsonを組み込んでいれば、
+JSONの`null`だけの入力をレコードやF#のリストとして読むと失敗します。
+しかし配列や`string`として読むと、
+`JsonSerializer.Deserialize`は失敗せずに`null`を返します。
+F#のコードは値が`null`にならない前提で書くので、
 そのまま渡すと離れた所で`NullReferenceException`になります。
-読み込みの関数で検査して、その場で失敗させます。
+型を問わない読み込みの関数では検査して、その場で失敗させます。
 
 ```fsharp
 /// JSON文字列を値へ読む。
