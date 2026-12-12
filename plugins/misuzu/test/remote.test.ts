@@ -251,6 +251,11 @@ describe("getRemoteRepo", () => {
     expectRemoteUrlParseError("file:///tmp/repo.git"),
   );
 
+  // 平文のHTTPは、ホストがクライアントの向き先と一致していても意図的に受け付けません。
+  it.effect("平文のhttp://のURLはRemoteUrlParseErrorで失敗する", () =>
+    expectRemoteUrlParseError("http://github.com/test-owner/test-repo.git"),
+  );
+
   it.effect("GitHub以外のホストのURLはRemoteUrlParseErrorで失敗する", () =>
     expectRemoteUrlParseError("https://gitlab.com/test-owner/test-repo.git"),
   );
