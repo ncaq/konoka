@@ -6,6 +6,7 @@ General-purpose programming guidance for AI coding assistants.
 汎用的なプログラミングのガイダンスを提供するClaude Codeプラグインです。
 
 - 命名規則
+- 関数やモジュールへの分け方
 - コマンドの使い分け
 - GitHubアクセス方法
 - エラー処理
@@ -58,6 +59,7 @@ Claudeが関連するコンテキストを検出すると自動的に参照す�
 | `github`                 | GitHubの情報取得・操作で直接URLを叩かずMCPや`gh` CLIを推奨                             |
 | `http-status`            | HTTPのステータスは期待する成功と既知の失敗だけを判定して、それ以外は不明として扱う     |
 | `naming-rule`            | `common`や`util`など意味のない単語の禁止、原形単数の推奨                               |
+| `no-section-comment`     | ファイルや関数の中を区切りのコメントで分けず、関数やモジュールに分けて名前で表す       |
 | `prefer-jq`              | JSONの読み取りや変換にPythonなどではなく`jq`を使う                                     |
 | `prefer-yq`              | YAMLやXMLやTOMLやCSVの読み取りや変換に`yq`を使う                                       |
 | `sops`                   | sopsで暗号化されたシークレットを復号して会話に出さない                                 |
