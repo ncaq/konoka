@@ -7,6 +7,7 @@ Web開発のベストプラクティスやパターンなどを提供するClaud
 - HTML
 - TypeScript
 - JavaScript
+- Node.js
 - React
 - アクセシビリティ
 
