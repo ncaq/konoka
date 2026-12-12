@@ -20,6 +20,10 @@
       "source": "./plugins/fsharp-lsp"
     },
     {
+      "name": "fsharp-tasuke",
+      "source": "./plugins/fsharp-tasuke"
+    },
+    {
       "name": "haskell-tasuke",
       "source": "./plugins/haskell-tasuke"
     },
