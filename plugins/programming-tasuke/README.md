@@ -6,9 +6,11 @@ General-purpose programming guidance for AI coding assistants.
 汎用的なプログラミングのガイダンスを提供するClaude Codeプラグインです。
 
 - 命名規則
+- 関数やモジュールへの分け方
 - コマンドの使い分け
 - GitHubアクセス方法
 - エラー処理
+- HTTPのステータスの判定
 - テスト方針
 - 設定を足す基準
 - `.gitignore`の生成
@@ -51,12 +53,14 @@ Claudeが関連するコンテキストを検出すると自動的に参照す�
 
 | スキル                   | 内容                                                                                   |
 | ------------------------ | -------------------------------------------------------------------------------------- |
-| `command`                | `cat`, `find`, `grep`, `head`, `tail`の代替ツールの推奨と`rm`の禁止                    |
+| `command`                | `cat`, `find`, `grep`, `head`, `tail`の代替の推奨とコマンド出力の切り出しと`rm`の禁止  |
 | `comparison-operator`    | 比較は`<`や`<=`を優先し、左から右へ値が大きくなるように書く                            |
 | `explain-setting`        | 環境変数や設定のフラグは、何を解決するのかを説明できるものだけを足す                   |
 | `generate-gitignore`     | `.gitignore`は手で書かずに`gh repo gitignore view`で生成して、コマンドをコメントに残す |
 | `github`                 | GitHubの情報取得・操作で直接URLを叩かずMCPや`gh` CLIを推奨                             |
+| `http-status`            | HTTPのステータスは期待する成功と既知の失敗だけを判定して、それ以外は不明として扱う     |
 | `naming-rule`            | `common`や`util`など意味のない単語の禁止、原形単数の推奨                               |
+| `no-section-comment`     | ファイルや関数の中を区切りのコメントで分けず、関数やモジュールに分けて名前で表す       |
 | `prefer-jq`              | JSONの読み取りや変換にPythonなどではなく`jq`を使う                                     |
 | `prefer-yq`              | YAMLやXMLやTOMLやCSVの読み取りや変換に`yq`を使う                                       |
 | `signal-saved-pid`       | 保存したPIDへシグナルを送る前に、そのプロセスがまだ動いていて同じプロセスかを確かめる  |
