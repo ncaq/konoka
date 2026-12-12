@@ -32,7 +32,7 @@ export class RemoteUrlParseError extends Data.TaggedError("RemoteUrlParseError")
  * SSHはsshの設定でホストに別名を付けられるため、
  * URLのホストが実際の接続先と一致するとは限らないので含めません。
  */
-const directHostProtocolSet: ReadonlySet<string> = new Set(["git", "http", "https"]);
+const directHostProtocolSet: ReadonlySet<string> = new Set(["git", "https"]);
 
 /**
  * ホスト名を比較用に正規化します。
@@ -90,6 +90,7 @@ export function getRemoteName(): Effect.Effect<
  * 現在のブランチに関連するリモートのリポジトリ情報を取得します。
  * リモートが未設定なら`NoGitRemotes`で失敗します。
  * ローカルのパスや`file://`のURLのようにURLが解釈できない場合や、
+ * 平文の`http://`のURLの場合や、
  * URLのホストが接続先のGitHubのホストと一致しない場合は`RemoteUrlParseError`で失敗します。
  * 接続先のホストを決める環境変数がURLとして不正なら`EnvVarInvalidUrl`で失敗します。
  * 解決済みのリモート名を`knownRemoteName`で渡すと、
@@ -115,6 +116,11 @@ export function getRemoteRepo(
     // `file://`のURLはパスの区切りからowner/nameが取れてしまいますが、
     // GitHubのリポジトリではなくローカルのリポジトリを指しています。
     if (parsed.owner === "" || parsed.name === "" || parsed.protocol === "file") {
+      return yield* new RemoteUrlParseError({ url });
+    }
+    // 平文のHTTPは通信を盗聴も改竄もできるので、
+    // ホストが接続先と一致していても意図的に受け付けません。
+    if (parsed.protocol === "http") {
       return yield* new RemoteUrlParseError({ url });
     }
     // GitHub以外のホストのURLをそのまま使うと、
