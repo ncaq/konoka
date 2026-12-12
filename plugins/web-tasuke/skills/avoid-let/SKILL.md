@@ -20,23 +20,30 @@ let config: Config | undefined;
 try {
   config = await fetchConfig(url);
 } catch (err) {
-  warning(errorMessage(err));
+  if (!(err instanceof NotFoundError)) {
+    throw err;
+  }
 }
 
 // 良い
-async function tryFetchConfig(url: URL): Promise<Config | undefined> {
+async function findConfig(url: URL): Promise<Config | undefined> {
   try {
     return await fetchConfig(url);
   } catch (err) {
-    warning(errorMessage(err));
-    return undefined;
+    if (err instanceof NotFoundError) {
+      return undefined;
+    }
+    throw err;
   }
 }
-const config = await tryFetchConfig(url);
+const config = await findConfig(url);
 ```
 
 `try`の中では`return await`と書きます。
 `await`を付けずにPromiseをそのまま返すと、その失敗を`catch`で捕まえられません。
+
+`catch`で`undefined`に変えるのは、設定が無いことのように想定している失敗だけです。
+他の例外は握り潰さずに、そのまま上に投げます。
 
 宣言の時に初期値を与えて、その後に代入し直さない`let`は、`const`に書き換えるだけで済みます。
 ESLintの`prefer-const`ルールでも検出できます。
@@ -45,7 +52,7 @@ ESLintの`prefer-const`ルールでも検出できます。
 
 ## 直し方
 
-- `try`の結果を受ける`let`は、失敗した時に警告して`undefined`を返す関数に分けます。
+- `try`の結果を受ける`let`は、`try`ごと関数に分けて、`try`と`catch`のそれぞれから値を`return`します。
   上の例がこれです。
 - 条件によって値を変える`let`は、条件演算子にするか、`if`や`switch`の分岐ごとに`return`する関数に分けます。
 - 再試行のループで最後のエラーを覚えておく`let`は、再帰する関数にします。
