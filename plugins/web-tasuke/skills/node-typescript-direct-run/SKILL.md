@@ -69,6 +69,7 @@ Node.jsは`tsconfig.json`を読みません。
   "compilerOptions": {
     "noEmit": true,
     "module": "nodenext",
+    "types": ["node"],
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true
@@ -79,6 +80,8 @@ Node.jsは`tsconfig.json`を読みません。
 - `module`を`nodenext`にして、
   `package.json`の`type`と拡張子からESMかCommonJSかを決めるNode.jsの規則で`tsc`に検査させます。
   `.mts`の入口から`.ts`のファイルをimportするような誤りも`tsc`が検出します。
+- `types`に`node`を書いて、開発時の依存に入れた`@types/node`の型を読み込みます。
+  書かないと、`node:fs/promises`のような組み込みモジュールのimportを`tsc`が解決できません。
 - `erasableSyntaxOnly`で、`enum`、実行時のコードを含む`namespace`、パラメータプロパティのような、
   型を取り除くだけでは動かない構文を禁止します。
   Node.jsはこれらを`ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`で拒否します。
