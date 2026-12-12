@@ -210,6 +210,24 @@ describe("getRemoteRepo", () => {
     return expectTestRepo("https://github.com/test-owner/test-repo.git");
   });
 
+  // `GH_HOST`はURLではなくホストなので、ポートを含むことがあります。
+  it.effect("GH_HOSTがポートを含んでいても同じホストのURLを解析する", () => {
+    stubHostEnvironment({ GH_HOST: "ghe.example.com:8443" });
+    return expectTestRepo("https://ghe.example.com:8443/test-owner/test-repo.git");
+  });
+
+  // APIクライアントは`GITHUB_API_URL`を最優先するので、比較するホストも同じ順で決めます。
+  it.effect(
+    "GITHUB_SERVER_URLとGITHUB_API_URLが食い違うならGITHUB_API_URLのホストのURLを解析する",
+    () => {
+      stubHostEnvironment({
+        GITHUB_SERVER_URL: "https://github.com",
+        GITHUB_API_URL: "https://ghe.example.com/api/v3",
+      });
+      return expectTestRepo("https://ghe.example.com/test-owner/test-repo.git");
+    },
+  );
+
   // sshの設定で別名を付けたホストは実際の接続先が分からないので、ホストを比較しません。
   it.effect("SSH形式のURLはホストに別名が付いていても解析する", () =>
     expectTestRepo("git@github-work:test-owner/test-repo.git"),
