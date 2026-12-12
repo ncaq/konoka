@@ -160,13 +160,27 @@ function getGitHubBaseUrl(): Effect.Effect<URL, EnvVarNotSet | EnvVarInvalidUrl>
 }
 
 /**
+ * APIのホスト名を、対応するwebのホスト名に読み替えます。
+ * github.comのAPIはapi.github.com、
+ * GitHub Enterprise Cloud with data residencyのAPIはapi.SUBDOMAIN.ghe.comで、
+ * どちらも先頭のapi.を外したものがwebのホストです。
+ * GitHub Enterprise ServerのAPIはwebと同じホストの/api/v3なので、そのまま返します。
+ */
+function apiHostnameToWebHostname(hostname: string): string {
+  return hostname === "api.github.com" ||
+    (hostname.startsWith("api.") && hostname.endsWith(".ghe.com"))
+    ? hostname.slice("api.".length)
+    : hostname;
+}
+
+/**
  * クライアントが向くGitHubのwebホスト名を返します。
  * baseUrl関連の環境変数が一切未設定の場合はデフォルトのgithub.comです。
- * APIホストのapi.github.comはwebホストとしてはgithub.comに読み替えます。
+ * baseUrlのホストがAPI専用のホストなら、webのホストに読み替えます。
  */
 export function getClientWebHost(): Effect.Effect<string, EnvVarInvalidUrl> {
   return getGitHubBaseUrl().pipe(
-    Effect.map((url) => (url.hostname === "api.github.com" ? "github.com" : url.hostname)),
+    Effect.map((url) => apiHostnameToWebHostname(url.hostname)),
     Effect.catchTag("EnvVarNotSet", () => Effect.succeed("github.com")),
   );
 }
