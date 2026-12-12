@@ -64,7 +64,7 @@ let private isInlineSpace (c: char) : bool =
 let inlineSpaces: TextParser<unit> = skipManySatisfies isInlineSpace
 
 /// 行の残りを改行の手前まで読む。空でもよい。
-let restOfLine: TextParser<string> = manyChars (satisfy (fun c -> c <> '\n'))
+let restOfLine: TextParser<string> = manyChars (satisfy (fun c -> c <> '\r' && c <> '\n'))
 ```
 
 入力の全体を読むパーサは、最後に`eof`を置きます。
