@@ -275,9 +275,12 @@ nixpkgsの`buildDotnetModule`でビルドするプロジェクトでは、以下
   構成は`-p:Configuration="$dotnetBuildType"`でビルドと揃え、
   並列数は`-maxcpucount:"$NIX_BUILD_CORES"`でNixが割り当てたコア数へ揃えます。
   復元は`configurePhase`がRuntimeIdentifier付きで済ませていて、
-  入口でRuntimeIdentifier無しで復元し直すと`installPhase`が使う結果を上書きしてしまいます。
-  入口の復元のMSBuildタスクに`Condition="'$(LintRestore)' != 'false'"`のような条件を付けて、
-  `postCheck`では`-p:LintRestore=false`で飛ばします。
+  リントの中でRuntimeIdentifier無しで復元し直すと`installPhase`が使う結果を上書きしてしまいます。
+  リントの中の復元は、入口の復元と、
+  `BuildMyAnalyzers`での自作のアナライザーのプロジェクトの復元の2箇所です。
+  両方のMSBuildタスクに`Condition="'$(SkipLintRestore)' != 'true'"`のような条件を付けて、
+  `postCheck`では`-p:SkipLintRestore=true`で飛ばします。
+  コマンドラインで渡したプロパティは、入口が呼ぶ各プロジェクトにも引き継がれます。
 - 自作のアナライザーのプロジェクトは配布物ではありませんが、
   `projectFile`に含めます。
   含めないと`fetch-deps`がそのNuGetの依存をロックファイルへ書かず、
