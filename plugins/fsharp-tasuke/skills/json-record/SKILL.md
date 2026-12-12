@@ -29,11 +29,11 @@ APIの応答を受けるレコードには、
 
 APIへ送るボディもレコードで組み立てます。
 `System.Net.Http.Json`の`ReadFromJsonAsync`や`PostAsJsonAsync`にも、
-下の共通の`JsonSerializerOptions`を渡します。
+下の`JsonCodec.serializerOptions`を渡します。
 
 ## 設定は1箇所に置く
 
-`JsonSerializerOptions`は1つのモジュールにまとめて、
+`JsonSerializerOptions`は1つのモジュールに1つだけ作って、
 読み書きする全ての箇所から同じ設定を使います。
 箇所ごとに設定を作ると、キーの命名やエスケープの扱いが箇所ごとにずれていきます。
 
@@ -44,7 +44,8 @@ open System.Text.Encodings.Web
 open System.Text.Json
 open System.Text.Json.Serialization
 
-let private serializerOptions =
+/// 読み書きの全ての箇所で使う設定。
+let serializerOptions: JsonSerializerOptions =
     let options =
         JsonSerializerOptions(
             WriteIndented = true,
@@ -52,7 +53,11 @@ let private serializerOptions =
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
         )
 
-    JsonFSharpOptions.Default().AddToJsonSerializerOptions options
+    JsonFSharpOptions
+        .Default()
+        .WithSkippableOptionFields(SkippableOptionFields.Always, deserializeNullAsNone = true)
+        .AddToJsonSerializerOptions options
+
     options
 
 /// 値をJSON文字列へ直列化する。ファイルとして書き出すため末尾に改行を付ける。
@@ -71,8 +76,10 @@ let serialize<'T> (value: 'T) : string =
   HTMLの中へ埋め込むJSONには使いません。
 - `JsonSerializer.Serialize`は末尾に改行を付けないので、
   ファイルとして書き出すときは改行を1つ付けます。
+- 読むときと書くときで設定を分ける必要がある場合も、
+  同じモジュールに置いて、共通の部分は1つの関数から作ります。
 
-## option型の欄を読む設定を分ける
+## option型の欄は省けるようにする
 
 FSharp.SystemTextJsonの既定では、
 `None`は`null`として書かれます。
@@ -80,23 +87,14 @@ FSharp.SystemTextJsonの既定では、
 
 外部のAPIの応答や、
 以前に書き出したファイルを後から欄を足したレコードで読む場合のように、
-欄が欠けることのあるJSONを読むときは、
-読み込み用の設定を分けて、
-欄が無いことも`null`も`None`として読めるようにします。
+読むJSONは欄が欠けていることがあります。
+上の設定の`WithSkippableOptionFields`は、
+読むときに欄が無いことも`null`も`None`として読めるようにします。
+書くときは`None`の欄を`null`として書かずに、欄ごと省きます。
+
 `deserializeNullAsNone`を付けずに欄を省けることだけを許すと、
-`null`として書かれた欄を`Some`の中身として読もうとして失敗します。
-
-```fsharp
-let readOptions =
-    let options = JsonSerializerOptions(PropertyNamingPolicy = JsonNamingPolicy.CamelCase)
-
-    JsonFSharpOptions
-        .Default()
-        .WithSkippableOptionFields(SkippableOptionFields.Always, deserializeNullAsNone = true)
-        .AddToJsonSerializerOptions options
-
-    options
-```
+`null`として書かれた欄を`Some`の中身として読もうとします。
+`int option`の欄では失敗し、`string option`の欄では`Some null`になります。
 
 ## JSONの`null`を読んだ結果を検査する
 
@@ -110,7 +108,7 @@ F#のレコードは`null`にならない前提で扱われるので、
 ```fsharp
 /// JSON文字列を値へ読む。
 let deserialize<'T> (json: string) : 'T =
-    let value = JsonSerializer.Deserialize<'T>(json, readOptions)
+    let value = JsonSerializer.Deserialize<'T>(json, serializerOptions)
 
     match box value with
     | null -> raise (JsonException "JSONがnullです")
