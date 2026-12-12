@@ -46,7 +46,8 @@ runs:
 - 相対importには`.ts`(`.mts`)の拡張子をそのまま書きます。
   Node.jsは拡張子を補ったり書き換えたりしないので、
   拡張子を省略したimportも、`tsc`の出力を前提にした`.js`の拡張子のimportも解決できません。
-- 型だけのimportは`import type`と書きます。
+- 型のimportには`type`を付けます。
+  importする名前が全て型なら`import type`と書き、一部だけが型ならその名前に`type`を付けます。
   Node.jsはimportした名前が型かどうかを判断しないので、
   `type`が無いと値のimportとして扱い、実行時に`does not provide an export named`のエラーになります。
 
@@ -55,8 +56,7 @@ runs:
 import { greet, Greeting } from "./greet";
 
 // 良い
-import type { Greeting } from "./greet.ts";
-import { greet } from "./greet.ts";
+import { greet, type Greeting } from "./greet.ts";
 ```
 
 ## tsconfig.json
@@ -86,7 +86,7 @@ Node.jsは`tsconfig.json`を読みません。
 - `erasableSyntaxOnly`で、`enum`、実行時のコードを含む`namespace`、パラメータプロパティのような、
   型を取り除くだけでは動かない構文を禁止します。
   Node.jsはこれらを`ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`で拒否します。
-- `verbatimModuleSyntax`で、型だけのimportに`import type`を書くことを強制します。
+- `verbatimModuleSyntax`で、型のimportに`type`を書くことを強制します。
 - `allowImportingTsExtensions`で、`.ts`の拡張子を書いたimportを`tsc`が受け付けるようにします。
   `tsc`でJavaScriptも出力する構成では、
   代わりに`rewriteRelativeImportExtensions`で出力する時に拡張子を書き換えます。
