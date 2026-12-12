@@ -1,12 +1,12 @@
 ---
 name: as-const-satisfies
-description: Use `as const` and `as const satisfies Type` for constant definitions and immutable literals in TypeScript. Use when defining constants, config objects, or string union types, when passing literal arguments or options that are never modified, or when checking a value against a list of allowed candidates.
+description: Use `as const` and `as const satisfies Type` for constant definitions in TypeScript. Use when defining constants, config objects, or string union types, or when checking a value against a list of allowed candidates.
 user-invocable: false
 ---
 
-# 定数定義や変更しないリテラルには`as const`と`as const satisfies`を使う
+# 定数定義には`as const`と`as const satisfies`を使う
 
-定数定義に限らず、変更しないリテラルには基本的に`as const`を付けます。
+定数定義には基本的に`as const`を付けます。
 リテラル型が保たれて型推論が厳密になり、型の上で`readonly`になるためです。
 実行時にオブジェクトが凍結されるわけではありません。
 
@@ -62,54 +62,6 @@ type DeepReadonly<T> = T extends readonly (infer U)[]
 型の側の調整が複雑になりすぎる場合は、
 `as const`にこだわらず、通常の型推論や型注釈で済ませて構いません。
 リテラル型のために可読性を大きく犠牲にする必要はありません。
-
-## 関数へ直接渡すリテラルにも付ける
-
-名前の付いた定数にしないリテラルでも、
-コマンドの引数やオプションのオブジェクトのように、
-関数へ渡して変更しないものには`as const`を付けます。
-受け取る関数を自分で定義する場合は、
-引数の型を`readonly string[]`のように`readonly`にしておきます。
-
-```typescript
-const execFileAsync = promisify(execFile);
-
-async function nix(args: readonly string[]): Promise<string> {
-  const { stdout } = await execFileAsync("nix", args, { encoding: "utf8" } as const);
-  return stdout;
-}
-
-async function nixConfigShow(name: string): Promise<string> {
-  return (await nix(["config", "show", name] as const)).trim();
-}
-```
-
-### 受け取る側の型が可変な配列の場合
-
-`spawn`の`stdio`のように受け取る側の型が可変な配列のAPIには、
-その配列にも、その配列を含むオブジェクトにも`as const`を付けません。
-
-`as const`を付けて名前の付いた定数にしてから渡すと、
-`readonly`な配列は可変な配列の型に渡せないので型エラーになります。
-リテラルを直接渡す場合は型エラーにはなりませんが、
-受け取る側の型に合わせて`readonly`の付かないタプルに推論されるので、
-付ける意味がありません。
-
-```typescript
-// 避ける
-const stdio = ["ignore", logFd, logFd] as const;
-spawn(process.execPath, [scriptPath] as const, { detached: true, stdio });
-
-// 良い
-spawn(process.execPath, [scriptPath] as const, {
-  detached: true,
-  stdio: ["ignore", logFd, logFd],
-});
-```
-
-オブジェクトの`readonly`なプロパティは可変なプロパティの型にも渡せるので、
-`rm(path, { force: true } as const)`のようなオプションのオブジェクトには付けられます。
-問題になるのは配列だけです。
 
 ## 文字列ユニオン型は`as const`配列から導く
 
