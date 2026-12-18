@@ -214,6 +214,47 @@ mod tests {
         }
     }
 
+    /// 値を次の単語に取るオプションのうち、1文字の短いオプションの文字。
+    fn short_value_options(wrapper: &Wrapper) -> impl Iterator<Item = &'static str> {
+        wrapper
+            .value_options
+            .iter()
+            .filter(|option| option.len() == 2)
+            .map(|option| &option[1..])
+    }
+
+    #[test]
+    fn skips_value_of_combined_short_option() {
+        // 短いオプションは結合して書ける。値を取るオプションが最後にあれば、値は次の単語にある。
+        assert_eq!(commands("sudo -Hu www-data sed -n 1p a"), ["sed"]);
+        assert_eq!(commands("sudo -iu postgres sed -n 1p a"), ["sed"]);
+        assert_eq!(commands("xargs -tn 1 sed -n 1p"), ["sed"]);
+        for wrapper in WRAPPERS {
+            let operands = "1 ".repeat(wrapper.operands);
+            for letter in short_value_options(&wrapper) {
+                let command = format!("{} -z{letter} value {operands}sed -n 1p", wrapper.name);
+                assert_eq!(commands(&command), ["sed"], "{command}");
+            }
+        }
+    }
+
+    #[test]
+    fn takes_rest_of_combined_short_option_as_value() {
+        // 値を取るオプションの後ろに文字が続いていれば、それが値で、次の単語は値ではない。
+        // `-uroot`の末尾の`t`を、値を取る`-t`と取り違えない。
+        assert_eq!(commands("sudo -uroot sed -n 1p a"), ["sed"]);
+        assert_eq!(commands("xargs -n1 sed -n 1p"), ["sed"]);
+        for wrapper in WRAPPERS {
+            let operands = "1 ".repeat(wrapper.operands);
+            for letter in short_value_options(&wrapper) {
+                for value in short_value_options(&wrapper) {
+                    let command = format!("{} -{letter}{value} {operands}sed -n 1p", wrapper.name);
+                    assert_eq!(commands(&command), ["sed"], "{command}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn follows_wrapper_with_path() {
         assert_eq!(commands("/usr/bin/sudo -u root sed -n 1p"), ["sed"]);
