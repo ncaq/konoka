@@ -229,31 +229,42 @@ fn rm_invocations(words: &[Word]) -> Vec<Range<usize>> {
     let Some(command) = executed_command(words, 0) else {
         return Vec::new();
     };
+    let Some(name) = words.get(command) else {
+        return Vec::new();
+    };
     let mut invocations = Vec::new();
-    if words[command].raw == "rm" {
+    if name.raw == "rm" {
         invocations.push(command..words.len());
     }
-    let name = basename(&words[command].value);
+    let name = basename(&name.value);
     let exec_options = EXEC_OPTIONS
         .iter()
         .find(|(command, _)| *command == name)
         .map_or(&[][..], |(_, options)| options);
-    for (i, word) in words.iter().enumerate().skip(command + 1) {
+    let mut index = command + 1;
+    while let Some(word) = words.get(index) {
         if !exec_options.contains(&word.value.as_str()) {
-            continue;
-        }
-        let Some(executed) = executed_command(words, i + 1) else {
-            continue;
-        };
-        if words[executed].raw != "rm" {
+            index += 1;
             continue;
         }
         // `find -exec`のコマンドは`;`か`+`で終わり、その後ろはfindの式に戻る。
-        let end = words[executed..]
+        // コマンドの終わりまでは、`-exec`と書かれていてもそのコマンドへの引数。
+        let start = index + 1;
+        let end = words
             .iter()
-            .position(|word| matches!(word.value.as_str(), ";" | "+"))
-            .map_or(words.len(), |offset| executed + offset);
-        invocations.push(executed..end);
+            .enumerate()
+            .skip(start)
+            .find(|(_, word)| matches!(word.value.as_str(), ";" | "+"))
+            .map_or(words.len(), |(end, _)| end);
+        let Some(scope) = words.get(..end) else {
+            break;
+        };
+        if let Some(executed) = executed_command(scope, start)
+            && scope.get(executed).is_some_and(|word| word.raw == "rm")
+        {
+            invocations.push(executed..end);
+        }
+        index = end + 1;
     }
     invocations
 }
