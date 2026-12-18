@@ -734,6 +734,20 @@ mod tests {
     }
 
     #[test]
+    fn skips_partially_unparsable_command() {
+        // 外側は解析できても、解析できない部分に書き換えられない`rm`が残っているかもしれない。
+        for command in [
+            // コマンド置換の中がzshの構文。
+            "rm a; echo \"$(for f (*.txt) rm $f)\"",
+            "rm a; echo `{rm b;}`",
+            "rm \"$(if true; then)\"",
+        ] {
+            assert!(Script::parse(command).parse_error.is_some(), "{command}");
+            assert!(rewrite(command).is_none(), "{command}");
+        }
+    }
+
+    #[test]
     fn mentions_rm_as_word() {
         assert!(mentions_rm("rm \"unterminated"));
         assert!(mentions_rm("{rm a;}"));
