@@ -579,6 +579,54 @@ mod tests {
     }
 
     #[test]
+    fn treats_single_quote_as_literal_inside_double_quoted_expansion() {
+        // 以下はbashで、二重引用符の中でも`'`に囲まれたコマンド置換が実行される書き方。
+        for source in [
+            "echo \"${x:-'$(rm a)'}\"",
+            "echo \"${x:='$(rm a)'}\"",
+            "echo \"${x:?'$(rm a)'}\"",
+            "echo \"${x:+'$(rm a)'}\"",
+            "echo \"${x:'$(rm a)'}\"",
+            "echo \"${x['$(rm a)']}\"",
+            "echo \"$(( '$(rm a)' ))\"",
+        ] {
+            assert_eq!(rm_spans(source).len(), 1, "{source}");
+            assert_spans_point_to_raw(source);
+        }
+    }
+
+    #[test]
+    fn treats_single_quote_as_quote_inside_pattern_expansion() {
+        // パターンを取る展開は、二重引用符の中でも中身の全体が引用符の外と同じ規則になる。
+        // `'`に囲まれたコマンド置換はただの文字列で、実行されない。
+        for source in [
+            "echo \"${x#'$(rm a)'}\"",
+            "echo \"${x##'$(rm a)'}\"",
+            "echo \"${x%'$(rm a)'}\"",
+            "echo \"${x%%'$(rm a)'}\"",
+            "echo \"${x/'$(rm a)'/y}\"",
+            "echo \"${x//'$(rm a)'/y}\"",
+            "echo \"${x/y/'$(rm a)'}\"",
+            "echo \"${x^'$(rm a)'}\"",
+            "echo \"${x^^'$(rm a)'}\"",
+            "echo \"${x,'$(rm a)'}\"",
+            "echo \"${x,,'$(rm a)'}\"",
+        ] {
+            assert_eq!(rm_spans(source), [], "{source}");
+        }
+        // 引用符に囲まれていないコマンド置換は、パターンの中でも実行される。
+        for source in [
+            "echo \"${x#$(rm a)}\"",
+            "echo \"${x/$(rm a)/y}\"",
+            "echo \"${x/y/$(rm a)}\"",
+            "echo \"${x^^$(rm a)}\"",
+        ] {
+            assert_eq!(rm_spans(source).len(), 1, "{source}");
+            assert_spans_point_to_raw(source);
+        }
+    }
+
+    #[test]
     fn ignores_parameter_expansion_without_command_substitution() {
         for source in [
             "echo $x $1 $# $? $@ ${x} ${#x} ${x[@]} ${!x} ${x:-rm} ${x%.*} ${x##*/}",
