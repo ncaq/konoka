@@ -912,8 +912,9 @@ mod tests {
     }
 
     #[test]
-    fn rewrites_rm_reached_by_two_exec_options_once() {
-        // ラッパーへのオプションの位置に`-exec`があると、2つの`-exec`が同じ`rm`に行き着く。
+    fn reads_exec_option_among_wrapper_options_as_argument() {
+        // ラッパーへのオプションの位置に書かれた`-exec`も、`-exec`で実行されるコマンドへの引数。
+        // `find`のオプションとして読むと、2つの`-exec`が同じ`rm`に行き着いてしまう。
         assert_eq!(
             rewrite("find . -exec env -exec rm {} \\;").as_deref(),
             Some("find . -exec env -exec trash {} \\;"),
@@ -926,6 +927,45 @@ mod tests {
             rewrite("rm a; find . -exec env -exec rm {} \\; ; rm b").as_deref(),
             Some("trash a; find . -exec env -exec trash {} \\; ; trash b"),
         );
+    }
+
+    #[test]
+    fn replaces_rm_at_every_position() {
+        assert_eq!(
+            replace_rm("rm a && rm b", &BTreeSet::from([0, 8])).as_deref(),
+            Some("trash a && trash b"),
+        );
+        // 前に多バイト文字があっても、バイト位置で置き換える。
+        assert_eq!(
+            replace_rm("rm 日本語 && rm b", &BTreeSet::from([0, 16])).as_deref(),
+            Some("trash 日本語 && trash b"),
+        );
+        // 位置が無ければ何も変えない。
+        assert_eq!(
+            replace_rm("rm a", &BTreeSet::new()).as_deref(),
+            Some("rm a")
+        );
+    }
+
+    #[test]
+    fn gives_up_replacing_rm_at_wrong_position() {
+        // 位置がおかしい時は、パニックせずに書き換えを諦める。
+        for (command, starts) in [
+            // `rm`ではない位置。
+            ("rm a && rm b", BTreeSet::from([0, 3])),
+            // `rm`の途中から始まる位置。
+            ("rmrm", BTreeSet::from([0, 1])),
+            // 末尾をはみ出す位置。
+            ("rm a", BTreeSet::from([3])),
+            // 範囲の外。
+            ("rm a", BTreeSet::from([0, 100])),
+            // 文字の途中。
+            ("日本語 rm", BTreeSet::from([1])),
+            // 桁あふれする位置。
+            ("rm a", BTreeSet::from([usize::MAX])),
+        ] {
+            assert_eq!(replace_rm(command, &starts), None, "{command} {starts:?}");
+        }
     }
 
     #[test]
