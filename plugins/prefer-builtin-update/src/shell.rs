@@ -49,11 +49,16 @@ pub(crate) fn basename(word: &str) -> &str {
     word.rsplit('/').next().unwrap_or(word)
 }
 
-/// 引数をシェルのコマンド文字列として実行するコマンド。
-#[rustfmt::skip]
-const COMMAND_STRING_RUNNERS: [&str; 10] = [
-    "sh", "bash", "zsh", "dash", "ksh", "eval", "ssh", "nix-shell", "watch", "hyperfine",
-];
+/// `-c`でコマンド文字列を受け取るシェル。
+const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "ksh"];
+
+/// シェル以外で、引数をシェルのコマンド文字列として実行するコマンド。
+const COMMAND_STRING_RUNNERS: [&str; 5] = ["eval", "ssh", "nix-shell", "watch", "hyperfine"];
+
+/// `-c`や`-lc`のように、シェルにコマンド文字列を渡す短いフラグか。
+fn is_command_string_flag(word: &str) -> bool {
+    word.starts_with('-') && !word.starts_with("--") && word.contains('c')
+}
 
 fn parse_program(source: &str) -> Result<Program, ParseError> {
     Parser::new(source.as_bytes(), &ParserOptions::default()).parse_program()
@@ -323,26 +328,37 @@ impl Script {
     ///
     /// `docker exec app sh -c '...'`のような別のコマンド越しの起動も拾うため、
     /// コマンド名の位置にあるかは問わない。
-    /// どの引数がコマンド文字列なのかはコマンドごとに違うので、
-    /// 引用符で1つの単語にまとめられた、空白を含む引数を全てコマンド文字列とみなす。
     ///
+    /// シェルの名前より後ろで最初に現れた`-c`の直後の引数は、確実にコマンド文字列なので、
+    /// 解析できなければ他のコマンドと同じようにエラーとして記録する。
+    ///
+    /// それ以外は、どの引数がコマンド文字列なのかがコマンドごとに違うので、
+    /// 引用符で1つの単語にまとめられた、空白を含む引数を全てコマンド文字列とみなす。
     /// コマンド文字列でない引数も解析することになるので、
     /// 解析できなくてもエラーとして記録しない。
     fn command_strings(&mut self, words: &[String]) {
+        let is_shell = |word: &String| SHELLS.contains(&basename(word));
         let runner = words
             .iter()
-            .position(|word| COMMAND_STRING_RUNNERS.contains(&basename(word)));
+            .position(|word| is_shell(word) || COMMAND_STRING_RUNNERS.contains(&basename(word)));
         let Some(runner) = runner else {
             return;
         };
-        for word in &words[runner + 1..] {
-            if !word.contains(char::is_whitespace) {
+        let args = &words[runner + 1..];
+        let certain = is_shell(&words[runner])
+            .then(|| args.iter().position(|arg| is_command_string_flag(arg)))
+            .flatten()
+            .map(|flag| flag + 1);
+        for (index, arg) in args.iter().enumerate() {
+            let is_certain = certain == Some(index);
+            if !is_certain && !arg.contains(char::is_whitespace) {
                 continue;
             }
-            if let Ok(program) = parse_program(word) {
-                let mut nested = Script::default();
-                nested.program(&program);
-                self.pipelines.append(&mut nested.pipelines);
+            let mut nested = Script::default();
+            nested.source(arg);
+            self.pipelines.append(&mut nested.pipelines);
+            if let Some(error) = nested.parse_error.filter(|_| is_certain) {
+                self.parse_error.get_or_insert(error);
             }
         }
     }
@@ -770,6 +786,49 @@ mod tests {
         assert_eq!(
             pipelines("bash run.sh \"it's a (message\""),
             [single(words(&["bash", "run.sh", "it's a (message"]))],
+        );
+        // シェル以外は、どの引数がコマンド文字列なのかが分からない。
+        assert_eq!(
+            pipelines("ssh host 'for f (*.txt) echo $f'"),
+            [single(words(&["ssh", "host", "for f (*.txt) echo $f"]))],
+        );
+        // `-c`の値より後ろの引数は、コマンド文字列への引数。
+        assert_eq!(
+            pipelines("bash -c ls \"it's a (message\""),
+            [
+                single(words(&["bash", "-c", "ls", "it's a (message"])),
+                single(words(&["ls"])),
+            ],
+        );
+    }
+
+    #[test]
+    fn reports_syntax_error_in_shell_command_string() {
+        // シェルの`-c`の値は確実にコマンド文字列なので、解析できなければエラーにする。
+        for source in [
+            "zsh -c 'for f (*.txt) sed -i s/a/b/ $f'",
+            "bash -lc 'if true; then'",
+            "docker exec app sh -c 'echo \"unterminated'",
+            // コマンド文字列の中のコマンド置換だけが解析できない場合も同じ。
+            "bash -c 'echo \"$(if true; then)\"'",
+        ] {
+            let script = Script::parse(source);
+            assert!(
+                script.parse_error.is_some(),
+                "{source} should not be parsed"
+            );
+        }
+    }
+
+    #[test]
+    fn flattens_shell_command_string_without_whitespace() {
+        // `-c`の値は、空白を含まなくてもコマンド文字列。
+        assert_eq!(
+            pipelines("bash -c sed"),
+            [
+                single(words(&["bash", "-c", "sed"])),
+                single(words(&["sed"]))
+            ],
         );
     }
 

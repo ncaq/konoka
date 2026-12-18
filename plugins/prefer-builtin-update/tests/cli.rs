@@ -208,6 +208,15 @@ fn warns_about_unparsable_command() {
 }
 
 #[test]
+fn warns_about_unparsable_shell_command_string() {
+    // シェルの`-c`に渡したコマンド文字列も、構文解析できなければ検査できない。
+    let value =
+        output_json(r#"{"tool_input": {"command": "zsh -c 'for f (*.txt) sed -i s/a/b/ $f'"}}"#);
+    assert!(value["systemMessage"].is_string());
+    assert!(value.get("hookSpecificOutput").is_none());
+}
+
+#[test]
 fn denies_detected_command_with_unparsable_command_substitution() {
     // 構文解析できない部分があっても、解析できた部分から検出できれば警告ではなく拒否を返す。
     assert_eq!(
