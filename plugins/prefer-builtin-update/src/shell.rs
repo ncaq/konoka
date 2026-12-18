@@ -145,8 +145,15 @@ impl Script {
 
     fn compound(&mut self, compound: &CompoundCommand) {
         match compound {
-            CompoundCommand::Arithmetic(_) => {}
-            CompoundCommand::ArithmeticForClause(clause) => self.list(&clause.body.list),
+            // 算術式は解析されずに文字列のまま返るので、単語と同じようにコマンド置換を探す。
+            CompoundCommand::Arithmetic(command) => self.substitutions(&command.expr.value),
+            CompoundCommand::ArithmeticForClause(clause) => {
+                let exprs = [&clause.initializer, &clause.condition, &clause.updater];
+                for expr in exprs.into_iter().flatten() {
+                    self.substitutions(&expr.value);
+                }
+                self.list(&clause.body.list);
+            }
             CompoundCommand::BraceGroup(group) => self.list(&group.list),
             CompoundCommand::Subshell(subshell) => self.list(&subshell.list),
             CompoundCommand::ForClause(clause) => {
@@ -304,6 +311,8 @@ impl Script {
                 }
                 WordPiece::CommandSubstitution(source)
                 | WordPiece::BackquotedCommandSubstitution(source) => self.source(source),
+                // `$(( ... ))`の中の算術式も、解析されずに文字列のまま返る。
+                WordPiece::ArithmeticExpression(expr) => self.substitutions(&expr.value),
                 _ => {}
             }
         }
