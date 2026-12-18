@@ -4,10 +4,10 @@
 //! スクリプトの本文をコマンドラインや標準入力で処理系へ直接渡す実行を検出する。
 //! ファイルへ書き込むかどうかは問わない。
 
+use crate::command::basename;
 use crate::denial::Denial;
-use crate::detect::{Tok, basename, scan_io, tokenize};
 use crate::interpreter::{Interpreter, interpreter_of};
-use std::str::Chars;
+use crate::shell::Script;
 
 /// スクリプト処理系のコマンドラインの文法。
 ///
@@ -96,22 +96,17 @@ struct Target<'s> {
     flake_reference: bool,
 }
 
-/// 単語がスクリプト処理系を指していればそれを返す。
+/// 引用符を外した単語がスクリプト処理系を指していればそれを返す。
 ///
 /// コマンド名の位置にあるかは問わない。
 /// `timeout 5 python3 -c`や`uv run python -c`のように、
 /// 処理系を別のコマンド越しに起動する書き方が無数にあるため。
-///
-/// `bash -c "python3 -c ..."`のように引用符の直後に書かれた処理系も拾うため、
-/// 先頭の引用符は外す。
-/// エイリアスを避けるための先頭の`\`も外す。
 ///
 /// `nix run nixpkgs#python3 -- -c ...`のようなflakeの参照は、
 /// `#`の後ろの属性名で判定する。
 /// 属性名は`nodejs_22`や`python313`のようにバージョンが付くことがあるので、
 /// 末尾の数字と`_`は無視する。
 fn interpreter_word(word: &str) -> Option<Target<'_>> {
-    let word = word.trim_start_matches(['"', '\'', '\\']);
     if let Some((_, attribute)) = word.rsplit_once('#') {
         let base = attribute.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_');
         return interpreter_of(base).map(|interpreter| Target {
@@ -126,31 +121,6 @@ fn interpreter_word(word: &str) -> Option<Target<'_>> {
         interpreter,
         flake_reference: false,
     })
-}
-
-/// `after`(処理系の名前より後のトークン列)から、処理系への引数の単語を取り出す。
-///
-/// シェルメタ文字か改行までを処理系のコマンドとみなす。
-/// 行末の`\`による行の継続は跨いで読み進める。
-fn arguments<'s>(after: &[Tok<'s>]) -> Vec<&'s str> {
-    let mut args = Vec::new();
-    let mut continued = false;
-    for tok in after {
-        match tok {
-            Tok::Punctuation(_) => break,
-            Tok::Whitespace(s) => {
-                if s.contains('\n') && !std::mem::take(&mut continued) {
-                    break;
-                }
-            }
-            Tok::Word("\\") => continued = true,
-            Tok::Word(w) => {
-                continued = false;
-                args.push(*w);
-            }
-        }
-    }
-    args
 }
 
 /// フラグでスクリプトの本文を取る処理系への引数を分類する。
@@ -241,58 +211,7 @@ fn classify_flake_reference(interpreter: Interpreter, args: &[&str]) -> Invocati
     }
 }
 
-/// 開き`"`の直後から閉じ`"`までを読み飛ばして、閉じ`"`があったかを返す。
-fn skip_double_quoted(chars: &mut Chars) -> bool {
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => return true,
-            '\\' => {
-                chars.next();
-            }
-            _ => {}
-        }
-    }
-    false
-}
-
-/// `before`(処理系の名前より前のコマンド文字列)の末尾がパイプで、
-/// 処理系が標準入力をパイプから受け取る位置にあるか。
-///
-/// シェルの引用符を解釈して、
-/// `rg "node|python|ruby"`のような引用符の中の`|`をパイプと取り違えないようにする。
-/// 引用符が閉じないまま終わる場合は処理系の名前が引用符の中にあるので`false`を返す。
-fn is_pipe_target(before: &str) -> bool {
-    let mut chars = before.chars();
-    // 引用符の外にある空白以外の直前の2文字。
-    let mut last: Option<char> = None;
-    let mut previous: Option<char> = None;
-    while let Some(c) = chars.next() {
-        let closed = match c {
-            '\\' => {
-                chars.next();
-                true
-            }
-            '\'' => chars.by_ref().any(|c| c == '\''),
-            '"' => skip_double_quoted(&mut chars),
-            c if c.is_whitespace() => continue,
-            _ => true,
-        };
-        if !closed {
-            return false;
-        }
-        previous = last;
-        last = Some(c);
-    }
-    match (previous, last) {
-        // `||`はパイプではなく論理演算子。
-        (Some('|'), Some('|')) => false,
-        // `|&`は標準エラー出力も一緒に渡すパイプ。
-        (Some('|'), Some('&')) | (_, Some('|')) => true,
-        _ => false,
-    }
-}
-
-/// 与えられたコマンド文字列からインラインスクリプトの即座実行を検出する。
+/// 解析したコマンド文字列からインラインスクリプトの即座実行を検出する。
 ///
 /// 検出した場合は拒否する操作の種類を返し、
 /// 検出しなければ`None`を返す。
@@ -305,42 +224,33 @@ fn is_pipe_target(before: &str) -> bool {
 ///
 /// `python3 script.py`や`python3 -m pytest`のような、
 /// スクリプトファイルやモジュールの実行は対象外。
-pub fn detect_inline_script(command: &str) -> Option<Denial<'_>> {
-    let tokens = tokenize(command);
-    let mut end = 0;
-    for (i, tok) in tokens.iter().enumerate() {
-        let start = end;
-        end += tok.byte_len();
-        let Tok::Word(word) = tok else {
-            continue;
-        };
-        let Some(target) = interpreter_word(word) else {
-            continue;
-        };
-        let args = arguments(&tokens[i + 1..]);
-        let invocation = if target.flake_reference {
-            classify_flake_reference(target.interpreter, &args)
-        } else {
-            classify(target.interpreter, &args)
-        };
-        let command_name = target.name;
-        let from_stdin = match invocation {
-            Invocation::Inline(flag) => {
-                return Some(Denial::InlineScript {
-                    command: command_name,
-                    flag,
-                });
+///
+/// 処理系への引数は、同じ単純コマンドの中で処理系の名前より後ろにある単語。
+/// パイプが標準入力に繋がっているとみなすのは、
+/// 処理系がパイプの後ろのコマンドのコマンド名である場合だけ。
+/// `git log | grep python`の`python`のような引数を取り違えないようにするため。
+pub fn detect_inline_script(script: &Script) -> Option<Denial> {
+    for (_, index, stage) in script.stages() {
+        for (i, word) in stage.words.iter().enumerate() {
+            let Some(target) = interpreter_word(word) else {
+                continue;
+            };
+            let args: Vec<&str> = stage.words[i + 1..].iter().map(String::as_str).collect();
+            let invocation = if target.flake_reference {
+                classify_flake_reference(target.interpreter, &args)
+            } else {
+                classify(target.interpreter, &args)
+            };
+            let command = target.name.to_owned();
+            let from_stdin = match invocation {
+                Invocation::Inline(flag) => return Some(Denial::InlineScript { command, flag }),
+                Invocation::Stdin => true,
+                Invocation::NoScript => stage.reads_heredoc || (i == 0 && index > 0),
+                Invocation::Script => false,
+            };
+            if from_stdin {
+                return Some(Denial::StdinScript { command });
             }
-            Invocation::Stdin => true,
-            Invocation::NoScript => {
-                scan_io(&command[end..]).reads_heredoc || is_pipe_target(&command[..start])
-            }
-            Invocation::Script => false,
-        };
-        if from_stdin {
-            return Some(Denial::StdinScript {
-                command: command_name,
-            });
         }
     }
     None
@@ -350,13 +260,20 @@ pub fn detect_inline_script(command: &str) -> Option<Denial<'_>> {
 mod tests {
     use super::*;
 
+    /// コマンド文字列を解析してから検出する。
+    fn detect_inline_script(command: &str) -> Option<Denial> {
+        let script = Script::parse(command);
+        assert_eq!(script.parse_error, None, "{command} should be parsed");
+        super::detect_inline_script(&script)
+    }
+
     #[test]
     fn detects_python_command_flag() {
         // 理由文に載る処理系の名前とフラグを完全比較で固定する。
         assert_eq!(
             detect_inline_script("python3 -c \"print(open('config.json').read())\""),
             Some(Denial::InlineScript {
-                command: "python3",
+                command: "python3".to_owned(),
                 flag: "-c",
             }),
         );
@@ -387,7 +304,7 @@ mod tests {
         assert_eq!(
             detect_inline_script("/usr/bin/python3 -c 'print(1)'"),
             Some(Denial::InlineScript {
-                command: "python3",
+                command: "python3".to_owned(),
                 flag: "-c",
             }),
         );
@@ -434,6 +351,7 @@ mod tests {
     fn detects_python_in_command_substitution() {
         assert!(detect_inline_script("x=$(python3 -c 'print(1)')").is_some());
         assert!(detect_inline_script("echo \"$(python3 -c 'print(1)')\"").is_some());
+        assert!(detect_inline_script("echo $(( $(python3 -c 'print(1)') + 1 ))").is_some());
     }
 
     #[test]
@@ -449,7 +367,6 @@ mod tests {
             "nix develop -c python -c 'print(1)'",
             "nix shell nixpkgs#python3 -c python3 -c 'print(1)'",
             "nix shell nixpkgs#python3 --command python3 -c 'print(1)'",
-            "docker exec app python -c 'print(1)'",
         ] {
             assert!(
                 detect_inline_script(command).is_some(),
@@ -459,16 +376,47 @@ mod tests {
     }
 
     #[test]
-    fn detects_python_inside_quoted_shell_command() {
-        // 引用符の直後に書かれた処理系も検出する。
+    fn detects_python_with_quoted_name() {
+        assert_eq!(
+            detect_inline_script("'python3' -c 'print(1)'"),
+            Some(Denial::InlineScript {
+                command: "python3".to_owned(),
+                flag: "-c",
+            }),
+        );
+        assert!(detect_inline_script("\\python3 -c 'print(1)'").is_some());
+    }
+
+    #[test]
+    fn detects_python_inside_command_string() {
+        // シェルへ渡すコマンド文字列は、引用符の中でも実行されるコマンドとして検査する。
         for command in [
             "bash -c \"python3 -c 'print(1)'\"",
             "nix-shell -p python3 --run \"python3 -c 'print(1)'\"",
-            "ssh host 'python3 -c \"print(1)\"'",
+            "sudo sh -c \"python3 -c 'print(1)'\"",
+            "bash -c \"echo 'print(1)' | python3\"",
         ] {
             assert!(
                 detect_inline_script(command).is_some(),
                 "{command} should be detected",
+            );
+        }
+    }
+
+    #[test]
+    fn skips_python_run_in_other_environment() {
+        // リモートやコンテナの中では、スクリプトファイルを組み込みのツールで書き出せない。
+        for command in [
+            "ssh host 'python3 -c \"print(1)\"'",
+            "ssh host python3 -c 'print(1)'",
+            "echo 'print(1)' | ssh host python3",
+            "docker exec app python -c 'print(1)'",
+            "docker exec app sh -c \"python3 -c 'print(1)'\"",
+            "kubectl exec -i pod -- python3 - <<'EOF'\nprint(1)\nEOF",
+        ] {
+            assert!(
+                detect_inline_script(command).is_none(),
+                "{command} should be skipped",
             );
         }
     }
@@ -479,7 +427,7 @@ mod tests {
         assert_eq!(
             detect_inline_script("nix run nixpkgs#python3 -- -c 'print(1)'"),
             Some(Denial::InlineScript {
-                command: "python3",
+                command: "python3".to_owned(),
                 flag: "-c",
             }),
         );
@@ -498,7 +446,9 @@ mod tests {
     fn detects_python_explicit_stdin() {
         assert_eq!(
             detect_inline_script("python3 - <<'EOF'\nprint(1)\nEOF"),
-            Some(Denial::StdinScript { command: "python3" }),
+            Some(Denial::StdinScript {
+                command: "python3".to_owned(),
+            }),
         );
         assert!(detect_inline_script("echo 'print(1)' | python3 -").is_some());
         assert!(detect_inline_script("python3 - arg <<'EOF'\nprint(1)\nEOF").is_some());
@@ -508,7 +458,9 @@ mod tests {
     fn detects_python_heredoc() {
         assert_eq!(
             detect_inline_script("python3 <<'EOF'\nprint(1)\nEOF"),
-            Some(Denial::StdinScript { command: "python3" }),
+            Some(Denial::StdinScript {
+                command: "python3".to_owned(),
+            }),
         );
         assert!(detect_inline_script("python3 <<EOF\nprint(1)\nEOF").is_some());
         assert!(detect_inline_script("python3 -u <<-EOF\n\tprint(1)\nEOF").is_some());
@@ -530,15 +482,19 @@ mod tests {
     fn detects_python_piped_script() {
         assert_eq!(
             detect_inline_script("echo 'print(1)' | python3"),
-            Some(Denial::StdinScript { command: "python3" }),
+            Some(Denial::StdinScript {
+                command: "python3".to_owned(),
+            }),
         );
         assert!(detect_inline_script("echo 'print(1)' |& python3").is_some());
         assert!(detect_inline_script("printf 'print(1)\\n' | python3 -u").is_some());
+        // 変数代入を前置きしても、パイプの後ろのコマンドのコマンド名は処理系。
+        assert!(detect_inline_script("echo 'print(1)' | PYTHONPATH=src python3").is_some());
     }
 
     #[test]
     fn skips_piped_script_behind_wrapper_command_as_false_negative() {
-        // パイプの判定は処理系の名前の直前しか見ないので、
+        // パイプの判定は処理系がコマンド名である場合しか見ないので、
         // 別のコマンド越しの処理系へパイプで渡された本文は見逃す。
         // READMEの「位置づけと限界」で許容と明記した挙動を固定する。
         for command in [
@@ -558,14 +514,14 @@ mod tests {
         assert_eq!(
             detect_inline_script("node -e 'console.log(1)'"),
             Some(Denial::InlineScript {
-                command: "node",
+                command: "node".to_owned(),
                 flag: "-e",
             }),
         );
         assert_eq!(
             detect_inline_script("node --eval 'console.log(1)'"),
             Some(Denial::InlineScript {
-                command: "node",
+                command: "node".to_owned(),
                 flag: "--eval",
             }),
         );
@@ -577,7 +533,7 @@ mod tests {
         assert_eq!(
             detect_inline_script("node -p 'process.version'"),
             Some(Denial::InlineScript {
-                command: "node",
+                command: "node".to_owned(),
                 flag: "-p",
             }),
         );
@@ -621,7 +577,7 @@ mod tests {
         assert_eq!(
             detect_inline_script("deno eval 'console.log(1)'"),
             Some(Denial::InlineScript {
-                command: "deno",
+                command: "deno".to_owned(),
                 flag: "eval",
             }),
         );
@@ -646,7 +602,7 @@ mod tests {
         assert_eq!(
             detect_inline_script("ruby -e 'puts 1'"),
             Some(Denial::InlineScript {
-                command: "ruby",
+                command: "ruby".to_owned(),
                 flag: "-e",
             }),
         );
@@ -660,14 +616,14 @@ mod tests {
         assert_eq!(
             detect_inline_script("perl -e 'print 1'"),
             Some(Denial::InlineScript {
-                command: "perl",
+                command: "perl".to_owned(),
                 flag: "-e",
             }),
         );
         assert_eq!(
             detect_inline_script("perl -E 'say 1'"),
             Some(Denial::InlineScript {
-                command: "perl",
+                command: "perl".to_owned(),
                 flag: "-E",
             }),
         );
@@ -786,7 +742,7 @@ mod tests {
                 assert_eq!(
                     detect_inline_script(&command),
                     Some(Denial::InlineScript {
-                        command: name,
+                        command: name.to_owned(),
                         flag,
                     }),
                 );
@@ -796,7 +752,7 @@ mod tests {
                 assert_eq!(
                     detect_inline_script(&command),
                     Some(Denial::InlineScript {
-                        command: name,
+                        command: name.to_owned(),
                         flag,
                     }),
                 );
@@ -857,6 +813,8 @@ mod tests {
             "ls /usr/bin/python3",
             "grep -rn python src/",
             "rg -c python",
+            // パイプの後ろのコマンドの引数は、標準入力から本文を読む処理系ではない。
+            "git log --oneline | grep python",
         ] {
             assert!(
                 detect_inline_script(command).is_none(),
@@ -930,10 +888,10 @@ mod tests {
     }
 
     #[test]
-    fn detects_interpreter_name_in_message_as_false_positive() {
-        // クォートを解釈しないため文章の中の言及でも誤検知として検出される。
-        // READMEの「位置づけと限界」で許容と明記した挙動を固定する。
-        assert!(detect_inline_script("git commit -m \"reject python3 -c one-liners\"").is_some());
+    fn skips_interpreter_name_in_message() {
+        // 引用符の中の文章は1つの引数で、処理系の起動ではない。
+        assert!(detect_inline_script("git commit -m \"reject python3 -c one-liners\"").is_none());
+        assert!(detect_inline_script("echo 'a; python3 -c x'").is_none());
     }
 
     #[test]

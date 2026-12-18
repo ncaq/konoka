@@ -1,4 +1,5 @@
-use crate::serialize::mk_deny_output;
+use crate::serialize::{mk_deny_output, mk_warning_output};
+use serde::Serialize;
 use std::io::{self, Write};
 
 /// 拒否の判断を標準出力にJSONで出力する。
@@ -6,10 +7,22 @@ pub fn output_deny(reason: &str) -> Result<(), Box<dyn std::error::Error>> {
     write_deny(io::stdout().lock(), reason)
 }
 
-/// 任意の`Write`にJSONを書き込む。
-fn write_deny<W: Write>(mut writer: W, reason: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let output = mk_deny_output(reason);
-    let json = serde_json::to_string(&output)?;
+/// ユーザへの警告を標準出力にJSONで出力する。
+pub fn output_warning(message: &str) -> Result<(), Box<dyn std::error::Error>> {
+    write_json(io::stdout().lock(), &mk_warning_output(message))
+}
+
+/// 任意の`Write`に拒否の判断のJSONを書き込む。
+fn write_deny<W: Write>(writer: W, reason: &str) -> Result<(), Box<dyn std::error::Error>> {
+    write_json(writer, &mk_deny_output(reason))
+}
+
+/// 任意の`Write`にJSONを1行で書き込む。
+fn write_json<W: Write, T: Serialize>(
+    mut writer: W,
+    output: &T,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let json = serde_json::to_string(output)?;
     writeln!(writer, "{json}")?;
     Ok(())
 }
