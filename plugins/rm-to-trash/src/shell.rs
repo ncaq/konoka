@@ -653,6 +653,68 @@ mod tests {
     }
 
     #[test]
+    fn reads_subscript_and_substring_as_arithmetic() {
+        // 通常の配列の添字と部分文字列の式は、算術式として評価される。
+        // 二重引用符の外でも、パターンを取る展開でも、`'`に囲まれたコマンド置換が実行される。
+        for source in [
+            "echo ${x['$(rm a)']}",
+            "echo \"${x['$(rm a)']}\"",
+            "echo ${x['$(rm a)']#y}",
+            "echo \"${x['$(rm a)']#y}\"",
+            "echo \"${x['$(rm a)']/y/z}\"",
+            "echo ${x['$(rm a)']:-d}",
+            "echo ${!x['$(rm a)']}",
+            "echo ${#x['$(rm a)']}",
+            "echo ${x:'$(rm a)'}",
+            "echo ${x:0:'$(rm a)'}",
+            "echo \"${x:0:'$(rm a)'}\"",
+            "echo ${x[${y['$(rm a)']}]}",
+        ] {
+            assert_eq!(rm_spans(source).len(), 1, "{source}");
+            assert_spans_point_to_raw(source);
+        }
+    }
+
+    #[test]
+    fn loses_span_in_subscript_with_single_quote() {
+        // 連想配列の添字では`'`は引用符で、囲まれたコマンド置換は実行されない。
+        // どちらの配列かは分からないので、`'`を含む添字の中は位置を特定できないものとして扱う。
+        for source in [
+            "echo ${x['$(rm a)']}",
+            "echo \"${x['$(rm a)']#y}\"",
+            "echo ${x['k'$(rm a)]}",
+        ] {
+            assert_eq!(rm_spans(source), [None], "{source}");
+        }
+    }
+
+    #[test]
+    fn locates_word_in_subscript_without_single_quote() {
+        // `'`に囲まれていないコマンド置換は、どちらの配列の添字でも実行される。
+        for source in [
+            "echo ${x[$(rm a)]}",
+            "echo \"${x[$(rm a)]}\"",
+            "echo \"${x[$(rm a)]#y}\"",
+            "echo ${x[\"$(rm a)\"]}",
+            "echo ${x[1 + $(rm a)]:-d}",
+        ] {
+            let spans = rm_spans(source);
+            assert_eq!(spans.len(), 1, "{source}");
+            let span = spans[0].clone().expect("span should be located");
+            assert_eq!(&source[span], "rm", "{source}");
+        }
+    }
+
+    #[test]
+    fn reads_operand_after_subscript_by_its_own_rule() {
+        // 添字より後ろは、添字とは別に展開の種類ごとの規則で読む。
+        assert_eq!(rm_spans("echo \"${x[0]#'$(rm a)'}\""), []);
+        assert_eq!(rm_spans("echo ${x[0]:-'$(rm a)'}"), []);
+        assert_eq!(rm_spans("echo \"${x[0]:-'$(rm a)'}\"").len(), 1);
+        assert_eq!(rm_spans("echo \"${x['k']#$(rm a)}\"").len(), 1);
+    }
+
+    #[test]
     fn ignores_parameter_expansion_without_command_substitution() {
         for source in [
             "echo $x $1 $# $? $@ ${x} ${#x} ${x[@]} ${!x} ${x:-rm} ${x%.*} ${x##*/}",

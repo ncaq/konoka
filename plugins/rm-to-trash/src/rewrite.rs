@@ -933,6 +933,32 @@ mod tests {
     }
 
     #[test]
+    fn skips_rm_in_subscript_with_single_quote() {
+        // 添字の中の`'$(rm a)'`は、通常の配列なら実行されて、連想配列なら実行されない。
+        // 書き換えも、他の`rm`だけの書き換えもしない。
+        for command in [
+            "echo ${x['$(rm a)']}",
+            "echo \"${x['$(rm a)']#y}\"",
+            "rm b; echo \"${x['$(rm a)']#y}\"",
+            "rm b; echo ${x['$(rm a)']}",
+        ] {
+            assert!(rewrite(command).is_none(), "{command}");
+        }
+    }
+
+    #[test]
+    fn rewrites_rm_in_subscript_and_substring() {
+        assert_eq!(
+            rewrite("rm b; echo \"${x[$(rm a)]#y}\"").as_deref(),
+            Some("trash b; echo \"${x[$(trash a)]#y}\""),
+        );
+        assert_eq!(
+            rewrite("echo ${x:'$(rm a)'}").as_deref(),
+            Some("echo ${x:'$(trash a)'}"),
+        );
+    }
+
+    #[test]
     fn rewrites_rm_inside_parameter_expansion_and_arithmetic() {
         assert_eq!(
             rewrite("echo ${x:-$(rm a)}").as_deref(),
