@@ -4,6 +4,7 @@
 //! スクリプトの本文をコマンドラインや標準入力で処理系へ直接渡す実行を検出する。
 //! ファイルへ書き込むかどうかは問わない。
 
+use crate::denial::Denial;
 use crate::detect::{Tok, basename, scan_io, tokenize};
 use crate::interpreter::{Interpreter, interpreter_of};
 use std::str::Chars;
@@ -293,7 +294,7 @@ fn is_pipe_target(before: &str) -> bool {
 
 /// 与えられたコマンド文字列からインラインスクリプトの即座実行を検出する。
 ///
-/// 検出した場合は内容の英語説明文を返し、
+/// 検出した場合は拒否する操作の種類を返し、
 /// 検出しなければ`None`を返す。
 ///
 /// 以下のいずれかを即座実行とみなす。
@@ -304,7 +305,7 @@ fn is_pipe_target(before: &str) -> bool {
 ///
 /// `python3 script.py`や`python3 -m pytest`のような、
 /// スクリプトファイルやモジュールの実行は対象外。
-pub fn detect_inline_script(command: &str) -> Option<String> {
+pub fn detect_inline_script(command: &str) -> Option<Denial<'_>> {
     let tokens = tokenize(command);
     let mut end = 0;
     for (i, tok) in tokens.iter().enumerate() {
@@ -322,10 +323,13 @@ pub fn detect_inline_script(command: &str) -> Option<String> {
         } else {
             classify(target.interpreter, &args)
         };
-        let name = target.name;
+        let command_name = target.name;
         let from_stdin = match invocation {
             Invocation::Inline(flag) => {
-                return Some(format!("inline script execution with `{name} {flag}`"));
+                return Some(Denial::InlineScript {
+                    command: command_name,
+                    flag,
+                });
             }
             Invocation::Stdin => true,
             Invocation::NoScript => {
@@ -334,9 +338,9 @@ pub fn detect_inline_script(command: &str) -> Option<String> {
             Invocation::Script => false,
         };
         if from_stdin {
-            return Some(format!(
-                "inline script execution by feeding a script to `{name}` through standard input"
-            ));
+            return Some(Denial::StdinScript {
+                command: command_name,
+            });
         }
     }
     None
@@ -348,10 +352,13 @@ mod tests {
 
     #[test]
     fn detects_python_command_flag() {
-        // 理由文はユーザとモデルに提示されるため完全比較で固定する。
+        // 理由文に載る処理系の名前とフラグを完全比較で固定する。
         assert_eq!(
-            detect_inline_script("python3 -c \"print(open('config.json').read())\"").as_deref(),
-            Some("inline script execution with `python3 -c`"),
+            detect_inline_script("python3 -c \"print(open('config.json').read())\""),
+            Some(Denial::InlineScript {
+                command: "python3",
+                flag: "-c",
+            }),
         );
     }
 
@@ -378,8 +385,11 @@ mod tests {
     fn detects_python_with_path_prefix() {
         // パス付きでも理由文にはコマンド名本体だけが載る。
         assert_eq!(
-            detect_inline_script("/usr/bin/python3 -c 'print(1)'").as_deref(),
-            Some("inline script execution with `python3 -c`"),
+            detect_inline_script("/usr/bin/python3 -c 'print(1)'"),
+            Some(Denial::InlineScript {
+                command: "python3",
+                flag: "-c",
+            }),
         );
     }
 
@@ -465,9 +475,13 @@ mod tests {
 
     #[test]
     fn detects_python_flake_reference() {
+        // flakeの参照でも理由文には属性名だけが載る。
         assert_eq!(
-            detect_inline_script("nix run nixpkgs#python3 -- -c 'print(1)'").as_deref(),
-            Some("inline script execution with `python3 -c`"),
+            detect_inline_script("nix run nixpkgs#python3 -- -c 'print(1)'"),
+            Some(Denial::InlineScript {
+                command: "python3",
+                flag: "-c",
+            }),
         );
         assert!(detect_inline_script("nix run nixpkgs#python313 -- -c 'print(1)'").is_some());
         assert!(
@@ -483,8 +497,8 @@ mod tests {
     #[test]
     fn detects_python_explicit_stdin() {
         assert_eq!(
-            detect_inline_script("python3 - <<'EOF'\nprint(1)\nEOF").as_deref(),
-            Some("inline script execution by feeding a script to `python3` through standard input"),
+            detect_inline_script("python3 - <<'EOF'\nprint(1)\nEOF"),
+            Some(Denial::StdinScript { command: "python3" }),
         );
         assert!(detect_inline_script("echo 'print(1)' | python3 -").is_some());
         assert!(detect_inline_script("python3 - arg <<'EOF'\nprint(1)\nEOF").is_some());
@@ -492,7 +506,10 @@ mod tests {
 
     #[test]
     fn detects_python_heredoc() {
-        assert!(detect_inline_script("python3 <<'EOF'\nprint(1)\nEOF").is_some());
+        assert_eq!(
+            detect_inline_script("python3 <<'EOF'\nprint(1)\nEOF"),
+            Some(Denial::StdinScript { command: "python3" }),
+        );
         assert!(detect_inline_script("python3 <<EOF\nprint(1)\nEOF").is_some());
         assert!(detect_inline_script("python3 -u <<-EOF\n\tprint(1)\nEOF").is_some());
     }
@@ -511,7 +528,10 @@ mod tests {
 
     #[test]
     fn detects_python_piped_script() {
-        assert!(detect_inline_script("echo 'print(1)' | python3").is_some());
+        assert_eq!(
+            detect_inline_script("echo 'print(1)' | python3"),
+            Some(Denial::StdinScript { command: "python3" }),
+        );
         assert!(detect_inline_script("echo 'print(1)' |& python3").is_some());
         assert!(detect_inline_script("printf 'print(1)\\n' | python3 -u").is_some());
     }
@@ -536,12 +556,18 @@ mod tests {
     #[test]
     fn detects_node_eval() {
         assert_eq!(
-            detect_inline_script("node -e 'console.log(1)'").as_deref(),
-            Some("inline script execution with `node -e`"),
+            detect_inline_script("node -e 'console.log(1)'"),
+            Some(Denial::InlineScript {
+                command: "node",
+                flag: "-e",
+            }),
         );
         assert_eq!(
-            detect_inline_script("node --eval 'console.log(1)'").as_deref(),
-            Some("inline script execution with `node --eval`"),
+            detect_inline_script("node --eval 'console.log(1)'"),
+            Some(Denial::InlineScript {
+                command: "node",
+                flag: "--eval",
+            }),
         );
         assert!(detect_inline_script("node --eval='console.log(1)'").is_some());
     }
@@ -549,8 +575,11 @@ mod tests {
     #[test]
     fn detects_node_print() {
         assert_eq!(
-            detect_inline_script("node -p 'process.version'").as_deref(),
-            Some("inline script execution with `node -p`"),
+            detect_inline_script("node -p 'process.version'"),
+            Some(Denial::InlineScript {
+                command: "node",
+                flag: "-p",
+            }),
         );
         assert!(detect_inline_script("node --print 'process.version'").is_some());
         assert!(detect_inline_script("node -pe 'process.version'").is_some());
@@ -590,8 +619,11 @@ mod tests {
     #[test]
     fn detects_deno_eval() {
         assert_eq!(
-            detect_inline_script("deno eval 'console.log(1)'").as_deref(),
-            Some("inline script execution with `deno eval`"),
+            detect_inline_script("deno eval 'console.log(1)'"),
+            Some(Denial::InlineScript {
+                command: "deno",
+                flag: "eval",
+            }),
         );
     }
 
@@ -612,8 +644,11 @@ mod tests {
     #[test]
     fn detects_ruby_eval() {
         assert_eq!(
-            detect_inline_script("ruby -e 'puts 1'").as_deref(),
-            Some("inline script execution with `ruby -e`"),
+            detect_inline_script("ruby -e 'puts 1'"),
+            Some(Denial::InlineScript {
+                command: "ruby",
+                flag: "-e",
+            }),
         );
         assert!(detect_inline_script("ruby -ne 'print if /x/' a.txt").is_some());
         assert!(detect_inline_script("ruby -rjson -e 'puts 1'").is_some());
@@ -623,12 +658,18 @@ mod tests {
     #[test]
     fn detects_perl_eval() {
         assert_eq!(
-            detect_inline_script("perl -e 'print 1'").as_deref(),
-            Some("inline script execution with `perl -e`"),
+            detect_inline_script("perl -e 'print 1'"),
+            Some(Denial::InlineScript {
+                command: "perl",
+                flag: "-e",
+            }),
         );
         assert_eq!(
-            detect_inline_script("perl -E 'say 1'").as_deref(),
-            Some("inline script execution with `perl -E`"),
+            detect_inline_script("perl -E 'say 1'"),
+            Some(Denial::InlineScript {
+                command: "perl",
+                flag: "-E",
+            }),
         );
         assert!(detect_inline_script("perl -ne 'print if /x/' a.txt").is_some());
         assert!(detect_inline_script("perl -lane 'print $F[0]' a.txt").is_some());
@@ -744,14 +785,20 @@ mod tests {
                 let command = format!("{name} -{letter} 'x'");
                 assert_eq!(
                     detect_inline_script(&command),
-                    Some(format!("inline script execution with `{name} {flag}`")),
+                    Some(Denial::InlineScript {
+                        command: name,
+                        flag,
+                    }),
                 );
             }
             for flag in syntax.inline_long {
                 let command = format!("{name} {flag} 'x'");
                 assert_eq!(
                     detect_inline_script(&command),
-                    Some(format!("inline script execution with `{name} {flag}`")),
+                    Some(Denial::InlineScript {
+                        command: name,
+                        flag,
+                    }),
                 );
             }
         }

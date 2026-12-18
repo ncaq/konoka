@@ -1,13 +1,13 @@
 //! `PreToolUse`フックでBashツールに渡されたファイル書き換えコマンドを検出し、
-//! 組み込みの`Edit`ツールへ誘導するために拒否します。
-//! インラインスクリプトの即座実行も検出し、
-//! `Write`ツールによるスクリプトファイルの書き出しへ誘導するために拒否します。
+//! 組み込みの`Read`ツールや`Edit`ツールや`Write`ツールへ誘導するために拒否します。
+//! インラインスクリプトの即座実行も検出して拒否します。
 //!
 //! 検出対象外のケースは無言で終了し、
 //! Claude Code側の通常の承認フローへ委ねます。
 //!
 //! このモジュールはI/Oモジュールを呼び出しdetectへ橋渡しするエントリポイント。
 
+mod denial;
 mod detect;
 mod inline_script;
 mod input;
@@ -19,7 +19,6 @@ use crate::detect::detect;
 use crate::inline_script::detect_inline_script;
 use crate::input::read_hook_input;
 use crate::output::output_deny;
-use crate::serialize::Guidance;
 
 /// 標準入力からデータを読み込んで、
 /// ファイル書き換えかインラインスクリプトの即座実行を検出した場合は、
@@ -32,16 +31,11 @@ fn main() {
     let command = &hook_input.tool_input.command;
     // 検出ロジックを動かす。
     // ファイルを書き換えるインラインスクリプトは両方に当たるので、
-    // `Edit`ツールへ誘導するファイル書き換えの検出を優先する。
-    let detection = detect(command)
-        .map(|detected| (detected, Guidance::Update))
-        .or_else(|| {
-            detect_inline_script(command).map(|detected| (detected, Guidance::InlineScript))
-        });
-    let Some((detected, guidance)) = detection else {
+    // 代わりに使うツールを案内できるファイル書き換えの検出を優先する。
+    let Some(denial) = detect(command).or_else(|| detect_inline_script(command)) else {
         // 検出対象外のケースは無言で終了する。
         return;
     };
     // 拒否の判断を出力する。
-    output_deny(&detected, guidance).expect("failed to output deny decision");
+    output_deny(&denial.reason()).expect("failed to output deny decision");
 }

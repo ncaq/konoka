@@ -34,6 +34,14 @@ fn deny_json(input: &str) -> serde_json::Value {
     serde_json::from_str(stdout.trim_end()).expect("stdout should be valid JSON")
 }
 
+/// 拒否を期待する入力を実行し、モデルに提示される拒否理由を返す。
+fn deny_reason(input: &str) -> String {
+    deny_json(input)["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .expect("reason should be a string")
+        .to_owned()
+}
+
 #[test]
 fn denies_detected_command() {
     let value = deny_json(r#"{"tool_input": {"command": "sed -i s/a/b/ foo.txt"}}"#);
@@ -42,58 +50,127 @@ fn denies_detected_command() {
     assert_eq!(specific["permissionDecision"], "deny");
 }
 
+// 拒否理由は、禁止文と、代わりに使う組み込みツールの案内だけで構成する。
+// 理由の説明やスクリプトファイルの案内で長くならないように、
+// 検出の種類ごとの全文を完全比較で固定する。
+
 #[test]
-fn denies_write_one_liner() {
-    let value =
-        deny_json(r#"{"tool_input": {"command": "python3 -c \"open('a.txt', 'w').write('x')\""}}"#);
-    assert_eq!(value["hookSpecificOutput"]["permissionDecision"], "deny");
+fn denies_sed_without_file_output() {
+    assert_eq!(
+        deny_reason(r#"{"tool_input": {"command": "sed -n 1,5p a.txt"}}"#),
+        concat!(
+            "Do not use sed or awk for any purpose. ",
+            "Use the Read tool to view files. ",
+            "Read the whole file or command output unless it is huge.",
+        ),
+    );
 }
 
 #[test]
-fn denies_rejected_command() {
-    let value = deny_json(r#"{"tool_input": {"command": "awk '{print $1}' a.txt"}}"#);
-    assert_eq!(value["hookSpecificOutput"]["permissionDecision"], "deny");
+fn denies_sed_in_place_editing() {
+    assert_eq!(
+        deny_reason(r#"{"tool_input": {"command": "sed -i s/a/b/ foo.txt"}}"#),
+        concat!(
+            "Do not use sed or awk for any purpose. ",
+            "Use the Edit tool to modify files.",
+        ),
+    );
+}
+
+#[test]
+fn denies_awk_without_file_output() {
+    assert_eq!(
+        deny_reason(r#"{"tool_input": {"command": "awk '{print $1}' a.txt"}}"#),
+        concat!(
+            "Do not use sed or awk for any purpose. ",
+            "Use the Read tool to view files. ",
+            "Read the whole file or command output unless it is huge.",
+        ),
+    );
+}
+
+#[test]
+fn denies_awk_redirect() {
+    assert_eq!(
+        deny_reason(r#"{"tool_input": {"command": "awk '{print $1}' a.txt > b.txt"}}"#),
+        concat!(
+            "Do not use sed or awk for any purpose. ",
+            "Use the Edit tool to modify files.",
+        ),
+    );
+}
+
+#[test]
+fn denies_in_place_editing() {
+    assert_eq!(
+        deny_reason(r#"{"tool_input": {"command": "perl -pi -e s/a/b/ foo.txt"}}"#),
+        concat!(
+            "Do not edit files in place with `perl -i`. ",
+            "Use the Edit tool to modify files.",
+        ),
+    );
 }
 
 #[test]
 fn denies_grep_redirect() {
-    let value = deny_json(
-        r#"{"tool_input": {"command": "grep -v x a.hs > /tmp/a.hs && cp /tmp/a.hs a.hs"}}"#,
+    assert_eq!(
+        deny_reason(
+            r#"{"tool_input": {"command": "grep -v x a.hs > /tmp/a.hs && cp /tmp/a.hs a.hs"}}"#,
+        ),
+        concat!(
+            "Do not write `grep` output to files. ",
+            "Use the Edit tool to modify files.",
+        ),
     );
-    assert_eq!(value["hookSpecificOutput"]["permissionDecision"], "deny");
 }
 
 #[test]
 fn denies_cat_heredoc_file_creation() {
-    let value = deny_json(r#"{"tool_input": {"command": "cat > a.txt <<'EOF'\nhello\nEOF"}}"#);
-    assert_eq!(value["hookSpecificOutput"]["permissionDecision"], "deny");
-}
-
-#[test]
-fn denies_inline_script() {
-    let value = deny_json(r#"{"tool_input": {"command": "python3 -c \"print(1)\""}}"#);
-    let specific = &value["hookSpecificOutput"];
-    assert_eq!(specific["permissionDecision"], "deny");
-    let reason = specific["permissionDecisionReason"]
-        .as_str()
-        .expect("reason should be a string");
-    assert!(
-        reason.contains("Write the script to a file with the Write tool"),
-        "reason should steer to writing a script file",
+    assert_eq!(
+        deny_reason(r#"{"tool_input": {"command": "cat > a.txt <<'EOF'\nhello\nEOF"}}"#),
+        concat!(
+            "Do not create files with heredocs. ",
+            "Use the Write tool to create or fully rewrite files.",
+        ),
     );
 }
 
 #[test]
-fn steers_writing_inline_script_to_edit_tool() {
-    // ファイルを書き換えるインラインスクリプトは`Edit`ツールへの誘導を優先する。
-    let value =
-        deny_json(r#"{"tool_input": {"command": "python3 -c \"open('a.txt', 'w').write('x')\""}}"#);
-    let reason = value["hookSpecificOutput"]["permissionDecisionReason"]
-        .as_str()
-        .expect("reason should be a string");
-    assert!(
-        reason.contains("Edit tool"),
-        "reason should steer to the Edit tool"
+fn denies_write_one_liner() {
+    // ファイルへ書き込むインラインスクリプトは、
+    // インラインスクリプトの禁止文より`Edit`ツールと`Write`ツールの案内を優先する。
+    assert_eq!(
+        deny_reason(
+            r#"{"tool_input": {"command": "python3 -c \"open('a.txt', 'w').write('x')\""}}"#,
+        ),
+        concat!(
+            "Do not write files with a `python3` one-liner. ",
+            "Use the Edit tool to modify files. ",
+            "Use the Write tool to create or fully rewrite files.",
+        ),
+    );
+}
+
+#[test]
+fn denies_inline_script() {
+    // インラインスクリプトは目的が分からないので、禁止文だけでツールは案内しない。
+    assert_eq!(
+        deny_reason(r#"{"tool_input": {"command": "python3 -c \"print(1)\""}}"#),
+        concat!(
+            "Do not run inline scripts (`python3 -c`), ",
+            "whether passed as an argument, a heredoc, or a pipe.",
+        ),
+    );
+}
+
+#[test]
+fn denies_inline_script_from_stdin() {
+    assert_eq!(
+        deny_reason(r#"{"tool_input": {"command": "python3 - <<'EOF'\nprint(1)\nEOF"}}"#),
+        concat!(
+            "Do not run inline scripts (`python3` reading stdin), ",
+            "whether passed as an argument, a heredoc, or a pipe.",
+        ),
     );
 }
 
