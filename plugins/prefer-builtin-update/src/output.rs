@@ -1,18 +1,14 @@
-use crate::serialize::{Guidance, mk_deny_output};
+use crate::serialize::mk_deny_output;
 use std::io::{self, Write};
 
 /// 拒否の判断を標準出力にJSONで出力する。
-pub fn output_deny(detected: &str, guidance: Guidance) -> Result<(), Box<dyn std::error::Error>> {
-    write_deny(io::stdout().lock(), detected, guidance)
+pub fn output_deny(reason: &str) -> Result<(), Box<dyn std::error::Error>> {
+    write_deny(io::stdout().lock(), reason)
 }
 
 /// 任意の`Write`にJSONを書き込む。
-fn write_deny<W: Write>(
-    mut writer: W,
-    detected: &str,
-    guidance: Guidance,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let output = mk_deny_output(detected, guidance);
+fn write_deny<W: Write>(mut writer: W, reason: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let output = mk_deny_output(reason);
     let json = serde_json::to_string(&output)?;
     writeln!(writer, "{json}")?;
     Ok(())

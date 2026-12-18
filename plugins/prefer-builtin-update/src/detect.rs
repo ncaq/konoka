@@ -1,5 +1,6 @@
 //! ファイル書き換えコマンドの検出ロジック。
 
+use crate::denial::Denial;
 use crate::interpreter::interpreter_of;
 use std::iter::Peekable;
 use std::str::Chars;
@@ -213,15 +214,6 @@ fn command_name(word: &str) -> &str {
 fn is_rejected_command(name: &str) -> bool {
     matches!(name, "sed" | "gsed" | "awk" | "gawk" | "mawk" | "nawk")
 }
-
-/// コマンドごと拒否したことの説明。
-///
-/// 読み取り専用の用途も拒否するため、
-/// よく使われる`sed -n`による範囲表示の代わりの手段を添える。
-const REJECTED_COMMAND_NOTE: &str = concat!(
-    "which is rejected regardless of its purpose ",
-    "(to view part of a file, use the Read tool with offset and limit instead)",
-);
 
 /// 出力をファイルへ書き込むと書き換えとみなすコマンドの名前か。
 ///
@@ -511,19 +503,25 @@ pub(crate) fn scan_io(rest: &str) -> IoScan {
 /// コマンドごと拒否するコマンドと、
 /// 出力をファイルへ書き込む書き換え用途のコマンドと、
 /// catとヒアドキュメントによるファイルの作成を検出する。
-fn detect_command(command: &str, tokens: &[Tok]) -> Option<String> {
+///
+/// sedとawkは、in-place編集のフラグか出力のファイルへの書き込みがあれば、
+/// ファイルへ書き込むものとして区別する。
+/// 代わりに案内するツールが変わるため。
+fn detect_command<'s>(command: &'s str, tokens: &[Tok<'s>]) -> Option<Denial<'s>> {
     for (word, end) in command_words(tokens) {
         let name = command_name(word);
+        let rest = &command[end..];
         if is_rejected_command(name) {
-            return Some(format!("use of `{name}`, {REJECTED_COMMAND_NOTE}"));
+            let writes_file = has_inplace_flag(&tokenize(rest)) || scan_io(rest).writes_file;
+            return Some(Denial::SedOrAwk { writes_file });
         }
-        if is_filter_command(name) && scan_io(&command[end..]).writes_file {
-            return Some(format!("`{name}` output written to files"));
+        if is_filter_command(name) && scan_io(rest).writes_file {
+            return Some(Denial::FilterOutputToFile { command: name });
         }
         if name == "cat" {
-            let scan = scan_io(&command[end..]);
+            let scan = scan_io(rest);
             if scan.writes_file && scan.reads_heredoc {
-                return Some("writing files with `cat` and a heredoc".to_owned());
+                return Some(Denial::HeredocFile);
             }
         }
     }
@@ -532,20 +530,24 @@ fn detect_command(command: &str, tokens: &[Tok]) -> Option<String> {
 
 /// 与えられたコマンド文字列からファイル書き換えを検出する。
 ///
-/// 検出した場合は内容の英語説明文を返し、
+/// 検出した場合は拒否する操作の種類を返し、
 /// 検出しなければ`None`を返す。
-pub fn detect(command: &str) -> Option<String> {
+pub fn detect(command: &str) -> Option<Denial<'_>> {
     let tokens = tokenize(command);
 
     // sed/perl/rubyのin-place編集フラグ。
-    let inplace = tokens.iter().enumerate().find_map(|(i, t)| match t {
+    let inplace = tokens.iter().enumerate().find_map(|(i, t)| match *t {
         Tok::Word(w) if is_inplace_capable(w) && has_inplace_flag(&tokens[i + 1..]) => {
             Some(basename(w))
         }
         _ => None,
     });
-    if let Some(cmd) = inplace {
-        return Some(format!("`{cmd} -i` style in-place file editing"));
+    match inplace {
+        // sedはコマンドごと拒否するので、
+        // in-place編集を止めても別の書き方で再試行させないように同じ禁止文にまとめる。
+        Some("sed") => return Some(Denial::SedOrAwk { writes_file: true }),
+        Some(command) => return Some(Denial::InPlaceEdit { command }),
+        None => {}
     }
 
     // sedとawkの使用と、grepなどの出力のファイルへの書き込みと、
@@ -555,14 +557,16 @@ pub fn detect(command: &str) -> Option<String> {
     }
 
     // スクリプト処理系のワンライナーによる書き込み推定。
-    let interpreter = tokens.iter().find_map(|t| match t {
+    let interpreter = tokens.iter().find_map(|t| match *t {
         Tok::Word(w) if is_interpreter(w) => Some(basename(w)),
         _ => None,
     });
-    if let Some(cmd) = interpreter
+    if let Some(interpreter) = interpreter
         && has_write_pattern(command)
     {
-        return Some(format!("a `{cmd}` one-liner that writes to files"));
+        return Some(Denial::WriteOneLiner {
+            command: interpreter,
+        });
     }
 
     None

@@ -4,6 +4,7 @@
 //! スクリプトの本文をコマンドラインや標準入力で処理系へ直接渡す実行を検出する。
 //! ファイルへ書き込むかどうかは問わない。
 
+use crate::denial::Denial;
 use crate::detect::{Tok, basename, scan_io, tokenize};
 use crate::interpreter::{Interpreter, interpreter_of};
 use std::str::Chars;
@@ -293,7 +294,7 @@ fn is_pipe_target(before: &str) -> bool {
 
 /// 与えられたコマンド文字列からインラインスクリプトの即座実行を検出する。
 ///
-/// 検出した場合は内容の英語説明文を返し、
+/// 検出した場合は拒否する操作の種類を返し、
 /// 検出しなければ`None`を返す。
 ///
 /// 以下のいずれかを即座実行とみなす。
@@ -304,7 +305,7 @@ fn is_pipe_target(before: &str) -> bool {
 ///
 /// `python3 script.py`や`python3 -m pytest`のような、
 /// スクリプトファイルやモジュールの実行は対象外。
-pub fn detect_inline_script(command: &str) -> Option<String> {
+pub fn detect_inline_script(command: &str) -> Option<Denial<'_>> {
     let tokens = tokenize(command);
     let mut end = 0;
     for (i, tok) in tokens.iter().enumerate() {
@@ -322,10 +323,13 @@ pub fn detect_inline_script(command: &str) -> Option<String> {
         } else {
             classify(target.interpreter, &args)
         };
-        let name = target.name;
+        let command_name = target.name;
         let from_stdin = match invocation {
             Invocation::Inline(flag) => {
-                return Some(format!("inline script execution with `{name} {flag}`"));
+                return Some(Denial::InlineScript {
+                    command: command_name,
+                    flag,
+                });
             }
             Invocation::Stdin => true,
             Invocation::NoScript => {
@@ -334,9 +338,9 @@ pub fn detect_inline_script(command: &str) -> Option<String> {
             Invocation::Script => false,
         };
         if from_stdin {
-            return Some(format!(
-                "inline script execution by feeding a script to `{name}` through standard input"
-            ));
+            return Some(Denial::StdinScript {
+                command: command_name,
+            });
         }
     }
     None
