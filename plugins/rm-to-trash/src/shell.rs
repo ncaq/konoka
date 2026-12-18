@@ -8,7 +8,7 @@ use brush_parser::ast::{
     ExtendedTestExpr, FunctionBody, IoFileRedirectTarget, IoRedirect, Program, SimpleCommand,
     UnexpandedArithmeticExpr,
 };
-use brush_parser::word::{self, WordPiece, WordPieceWithSource};
+use brush_parser::word::{self, ParameterExpr, WordPiece, WordPieceWithSource};
 use brush_parser::{ParseError, Parser, ParserOptions, unquote_str};
 use std::ops::Range;
 
@@ -71,7 +71,29 @@ struct Expandable<'t> {
     /// 二重引用符の中と同じ規則で読むか。
     ///
     /// 二重引用符の中では、`'`は引用符ではなくただの文字で、`$(...)`は`'`に囲まれていても実行される。
+    /// ただし二重引用符の中でも、`takes_pattern`が真になる展開の中身は引用符の外と同じ規則で読む。
     quoted: bool,
+}
+
+/// パターンを取るパラメータ展開か。
+///
+/// `${x#pattern}`や`${x/pattern/string}`のような展開は、二重引用符の中に書かれていても、
+/// bashは中身の全体を引用符の外と同じ規則で読む。
+/// `"${x#'$(rm a)'}"`の`'`は引用符で、囲まれたコマンド置換は実行されない。
+/// `"${x:-'$(rm a)'}"`のような他の展開では、`'`はただの文字で、コマンド置換は実行される。
+fn takes_pattern(expr: &ParameterExpr) -> bool {
+    matches!(
+        expr,
+        ParameterExpr::RemoveSmallestSuffixPattern { .. }
+            | ParameterExpr::RemoveLargestSuffixPattern { .. }
+            | ParameterExpr::RemoveSmallestPrefixPattern { .. }
+            | ParameterExpr::RemoveLargestPrefixPattern { .. }
+            | ParameterExpr::UppercaseFirstChar { .. }
+            | ParameterExpr::UppercasePattern { .. }
+            | ParameterExpr::LowercaseFirstChar { .. }
+            | ParameterExpr::LowercasePattern { .. }
+            | ParameterExpr::ReplaceSubstring { .. }
+    )
 }
 
 impl Script {
@@ -358,9 +380,12 @@ impl Script {
                 // 構文木は展開の種類ごとに形が違うので、
                 // 書かれた通りの中身を文字列として分解し直して、種類を問わずに辿る。
                 // `$x`のように波括弧の無い展開は、中にコマンド置換を書けない。
-                WordPiece::ParameterExpansion(_) => {
+                WordPiece::ParameterExpansion(expr) => {
                     if let Some(inner) = enclosed("${", "}") {
-                        self.expansions(&inner);
+                        self.expansions(&Expandable {
+                            quoted: quoted && !takes_pattern(expr),
+                            ..inner
+                        });
                     }
                 }
                 // 算術式の中は、二重引用符の中と同じ規則で展開される。
@@ -572,7 +597,8 @@ mod tests {
 
     #[test]
     fn follows_quoting_rules_inside_parameter_expansion() {
-        // 二重引用符の中では`'`はただの文字なので、囲まれたコマンド置換も実行される。
+        // パターンを取らない展開では、二重引用符の中の`'`はただの文字なので、
+        // 囲まれたコマンド置換も実行される。
         assert_eq!(rm_spans("echo \"${x:-'$(rm a)'}\""), [Some(14..16)]);
         // 二重引用符の外では`'`は引用符なので、中身はただの文字列。
         assert_eq!(rm_spans("echo ${x:-'$(rm a)'}"), []);
