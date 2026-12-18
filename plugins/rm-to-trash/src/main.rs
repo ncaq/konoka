@@ -42,7 +42,7 @@ fn main() {
     let script = Script::parse(&original);
     // 書き換えロジックを動かす。
     let Some(rewritten) = rewrite(&original, &script) else {
-        // 構文解析できた部分に書き換える`rm`が無かっただけで、解析できていない部分がある。
+        // 構文解析できなかった部分があると、解析できた部分の`rm`も書き換えない。
         // `rm`という語を含まないコマンドは、解析できても書き換えないので警告しない。
         if let Some(error) = &script.parse_error
             && mentions_rm(&original)

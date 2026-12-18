@@ -225,7 +225,11 @@ pub fn mentions_rm(command: &str) -> bool {
 /// 書き換え対象でなければ`None`を返す。
 /// 書き換えられない`rm`が1つでもあれば、他の`rm`も書き換えない。
 /// 書き換えても`rm`が残り、コマンド全体が拒否されることに変わりがないため。
+/// 構文解析できなかった部分がある場合も、そこに`rm`が残っているかもしれないので書き換えない。
 pub fn rewrite(command: &str, script: &Script) -> Option<String> {
+    if script.parse_error.is_some() {
+        return None;
+    }
     let mut spans = Vec::new();
     for words in &script.commands {
         for invocation in rm_invocations(words) {
