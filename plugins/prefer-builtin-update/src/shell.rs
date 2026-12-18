@@ -979,6 +979,8 @@ mod tests {
             "bash -o pipefail -o errexit -c 'if true; then'",
             "bash +o posix -c 'if true; then'",
             "bash --norc -c 'if true; then'",
+            "bash --rcfile x -c 'if true; then'",
+            "bash --init-file x -c 'if true; then'",
         ] {
             let script = Script::parse(source);
             assert!(
@@ -986,6 +988,31 @@ mod tests {
                 "{source} should not be parsed"
             );
         }
+    }
+
+    #[test]
+    fn finds_shell_command_string_after_options_following_command_flag() {
+        // シェルはオプションを全て読んでから、オプションでない最初の引数をコマンド文字列にする。
+        // `-c`の直後の引数がコマンド文字列とは限らない。
+        for source in [
+            "bash -c -e 'if true; then'",
+            "bash -c -o pipefail 'if true; then'",
+            "sh -c -- 'if true; then'",
+        ] {
+            let script = Script::parse(source);
+            assert!(
+                script.parse_error.is_some(),
+                "{source} should not be parsed"
+            );
+        }
+        // `-c`の後ろのオプションは、コマンド文字列として辿らない。
+        assert_eq!(
+            pipelines("bash -c -e sed"),
+            [
+                single(words(&["bash", "-c", "-e", "sed"])),
+                single(words(&["sed"]))
+            ],
+        );
     }
 
     #[test]
