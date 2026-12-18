@@ -1,6 +1,7 @@
 //! `rm`コマンド書き換えロジック。
 
 use crate::shell::{Script, Word, basename};
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 /// trash-cliがrm互換のために受理する短縮フラグの文字。
@@ -306,34 +307,39 @@ pub fn rewrite(command: &str, script: &Script) -> Option<String> {
     if script.parse_error.is_some() {
         return None;
     }
-    let mut spans = Vec::new();
+    // 書き換える`rm`が始まる位置。
+    // 同じ`rm`に2回行き着いても1つに数えて、位置の順に並べる。
+    let mut starts = BTreeSet::new();
     for words in &script.commands {
         for invocation in rm_invocations(words) {
-            if has_incompatible_flag(&words[invocation.start + 1..invocation.end]) {
+            let (rm, args) = words.get(invocation)?.split_first()?;
+            if has_incompatible_flag(args) {
                 return None;
             }
             // 入れ子のバッククォートの中のように、位置を特定できない`rm`は書き換えられない。
-            let span = words[invocation.start].span.clone()?;
+            let span = rm.span.clone()?;
             if command.get(span.clone()) != Some("rm") {
                 return None;
             }
-            spans.push(span);
+            starts.insert(span.start);
         }
     }
-    if spans.is_empty() {
+    if starts.is_empty() {
         return None;
     }
-    spans.sort_by_key(|span| span.start);
 
-    let mut out = String::with_capacity(command.len() + 3 * spans.len());
-    let mut copied = 0;
-    for span in spans {
-        out.push_str(&command[copied..span.start]);
-        out.push_str("trash");
-        copied = span.end;
+    // 後ろの`rm`から順に置き換えるので、まだ置き換えていない前の`rm`の位置はずれない。
+    let mut rewritten = command.to_owned();
+    for start in starts.into_iter().rev() {
+        let span = start..start.checked_add("rm".len())?;
+        // 置き換える直前に`rm`であることを確かめた範囲にしか書き込まない。
+        // 位置がおかしければ、パニックせずに書き換えを諦める。
+        if rewritten.get(span.clone()) != Some("rm") {
+            return None;
+        }
+        rewritten.replace_range(span, "trash");
     }
-    out.push_str(&command[copied..]);
-    Some(out)
+    Some(rewritten)
 }
 
 #[cfg(test)]
