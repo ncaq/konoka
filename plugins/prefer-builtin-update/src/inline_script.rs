@@ -366,7 +366,6 @@ mod tests {
             "nix develop -c python -c 'print(1)'",
             "nix shell nixpkgs#python3 -c python3 -c 'print(1)'",
             "nix shell nixpkgs#python3 --command python3 -c 'print(1)'",
-            "docker exec app python -c 'print(1)'",
         ] {
             assert!(
                 detect_inline_script(command).is_some(),
@@ -393,13 +392,30 @@ mod tests {
         for command in [
             "bash -c \"python3 -c 'print(1)'\"",
             "nix-shell -p python3 --run \"python3 -c 'print(1)'\"",
-            "ssh host 'python3 -c \"print(1)\"'",
-            "docker exec app sh -c \"python3 -c 'print(1)'\"",
+            "sudo sh -c \"python3 -c 'print(1)'\"",
             "bash -c \"echo 'print(1)' | python3\"",
         ] {
             assert!(
                 detect_inline_script(command).is_some(),
                 "{command} should be detected",
+            );
+        }
+    }
+
+    #[test]
+    fn skips_python_run_in_other_environment() {
+        // リモートやコンテナの中では、スクリプトファイルを組み込みのツールで書き出せない。
+        for command in [
+            "ssh host 'python3 -c \"print(1)\"'",
+            "ssh host python3 -c 'print(1)'",
+            "echo 'print(1)' | ssh host python3",
+            "docker exec app python -c 'print(1)'",
+            "docker exec app sh -c \"python3 -c 'print(1)'\"",
+            "kubectl exec -i pod -- python3 - <<'EOF'\nprint(1)\nEOF",
+        ] {
+            assert!(
+                detect_inline_script(command).is_none(),
+                "{command} should be skipped",
             );
         }
     }

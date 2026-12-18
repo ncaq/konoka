@@ -16,6 +16,7 @@ pub(crate) struct Stage {
     /// 単純コマンドのコマンド名と引数。引用符は外してある。
     ///
     /// 変数代入とリダイレクトとプロセス置換は含まない。
+    /// `ssh`などに渡して別の環境で実行するコマンドの単語も含まない。
     /// 複合コマンドでは空になる。
     pub(crate) words: Vec<String>,
     /// 標準出力をファイルへ向けるリダイレクトの出力先。引用符は外してある。
@@ -53,7 +54,32 @@ pub(crate) fn basename(word: &str) -> &str {
 const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "ksh"];
 
 /// シェル以外で、引数をシェルのコマンド文字列として実行するコマンド。
-const COMMAND_STRING_RUNNERS: [&str; 5] = ["eval", "ssh", "nix-shell", "watch", "hyperfine"];
+const COMMAND_STRING_RUNNERS: [&str; 4] = ["eval", "nix-shell", "watch", "hyperfine"];
+
+/// `exec`サブコマンドで、コンテナの中でコマンドを実行するコマンド。
+const CONTAINER_CLIENTS: [&str; 3] = ["docker", "podman", "kubectl"];
+
+/// 単純コマンドの単語のうち、手元の環境で意味を持つ単語の数を返す。
+///
+/// `ssh`より後ろと、`docker exec`などの`exec`より後ろは、
+/// リモートやコンテナの中で実行されるコマンドになる。
+/// そこにあるファイルは組み込みのツールで扱えず、
+/// 拒否しても代わりの手段を案内できないので、検査の対象から外す。
+///
+/// `timeout 60 ssh host ...`や`docker compose exec ...`も拾うため、
+/// コマンド名の位置にあるかは問わない。
+fn local_words(words: &[String]) -> usize {
+    let ssh = words.iter().position(|word| basename(word) == "ssh");
+    let exec = words
+        .iter()
+        .position(|word| CONTAINER_CLIENTS.contains(&basename(word)))
+        .and_then(|client| {
+            let offset = words[client + 1..].iter().position(|word| word == "exec")?;
+            Some(client + 1 + offset)
+        });
+    let boundary = ssh.into_iter().chain(exec).min();
+    boundary.map_or(words.len(), |boundary| boundary + 1)
+}
 
 /// シェルへの引数から、`-c`に渡されたコマンド文字列の位置を探す。
 ///
@@ -249,6 +275,9 @@ impl Script {
         for item in simple.suffix.iter().flat_map(|suffix| &suffix.0) {
             self.item(item, &mut stage);
         }
+        // 別の環境で実行されるコマンドは単語の並びから落とす。
+        // 単語の中のコマンド置換は手元のシェルが展開するので、ここまでに辿ってある。
+        stage.words.truncate(local_words(&stage.words));
         self.command_strings(&stage.words);
         stage
     }
@@ -345,10 +374,10 @@ impl Script {
         }
     }
 
-    /// `bash -c '...'`や`ssh host '...'`のように、
+    /// `bash -c '...'`や`nix-shell --run '...'`のように、
     /// 引数をシェルのコマンド文字列として実行するコマンドの引数を解析して辿る。
     ///
-    /// `docker exec app sh -c '...'`のような別のコマンド越しの起動も拾うため、
+    /// `sudo sh -c '...'`のような別のコマンド越しの起動も拾うため、
     /// コマンド名の位置にあるかは問わない。
     ///
     /// 最初に現れたシェルの`-c`に渡された引数は、確実にコマンド文字列なので、
@@ -735,10 +764,9 @@ mod tests {
             "sh -c \"sed 1p a\"",
             "bash -lc 'cd src && sed 1p a'",
             "/bin/bash -c 'sed 1p a'",
-            "docker exec app sh -c 'sed 1p a'",
+            "sudo sh -c 'sed 1p a'",
             "nix develop -c bash -c 'sed 1p a'",
             "nix-shell -p gnused --run 'sed 1p a'",
-            "ssh host 'sed 1p a'",
             "eval 'sed 1p a'",
             "watch -n 1 'sed 1p a'",
             "hyperfine --warmup 3 'sed 1p a'",
@@ -750,6 +778,78 @@ mod tests {
                 "{source} should contain the nested command: {found:?}",
             );
         }
+    }
+
+    #[test]
+    fn drops_words_run_in_other_environment() {
+        // リモートやコンテナの中で実行されるコマンドは、単語の並びから落として検査しない。
+        for (source, expected) in [
+            ("ssh host 'sed 1p a'", &["ssh"][..]),
+            ("ssh -p 22 host sed -i s/a/b/ f", &["ssh"]),
+            ("/usr/bin/ssh host bash -c 'sed 1p a'", &["/usr/bin/ssh"]),
+            ("timeout 60 ssh host sed 1p a", &["timeout", "60", "ssh"]),
+            (
+                "gh codespace ssh -c name -- 'sed 1p a'",
+                &["gh", "codespace", "ssh"],
+            ),
+            ("docker exec app sh -c 'sed 1p a'", &["docker", "exec"]),
+            (
+                "docker compose exec web sed -i s/a/b/ f",
+                &["docker", "compose", "exec"],
+            ),
+            (
+                "podman exec -it app python3 -c 'print(1)'",
+                &["podman", "exec"],
+            ),
+            (
+                "kubectl -n ns exec pod -- awk 1 f",
+                &["kubectl", "-n", "ns", "exec"],
+            ),
+            ("sudo docker exec app sed 1p a", &["sudo", "docker", "exec"]),
+        ] {
+            assert_eq!(pipelines(source), [single(words(expected))], "{source}");
+        }
+    }
+
+    #[test]
+    fn keeps_words_of_container_client_without_exec() {
+        // `exec`以外のサブコマンドへの引数は落とさない。
+        assert_eq!(
+            pipelines("docker build -t app ."),
+            [single(words(&["docker", "build", "-t", "app", "."]))],
+        );
+        // `exec`という単語は、コンテナを扱うコマンドより後ろにある場合だけ境界になる。
+        assert_eq!(
+            pipelines("exec sed 1p a"),
+            [single(words(&["exec", "sed", "1p", "a"]))],
+        );
+    }
+
+    #[test]
+    fn keeps_local_parts_of_command_run_in_other_environment() {
+        // 二重引用符の中のコマンド置換は、手元のシェルが展開する。
+        assert_eq!(
+            pipelines("ssh host \"echo $(sed 1p a)\""),
+            [single(words(&["ssh"])), single(words(&["sed", "1p", "a"]))],
+        );
+        // 一重引用符の中は展開されずに、そのままリモートへ渡る。
+        assert_eq!(
+            pipelines("ssh host 'echo $(sed 1p a)'"),
+            [single(words(&["ssh"]))],
+        );
+        // リダイレクトとパイプは手元のシェルのもの。
+        assert_eq!(
+            pipelines("ssh host cat a.txt | grep x > b.txt"),
+            [Pipeline {
+                stages: vec![
+                    words(&["ssh"]),
+                    Stage {
+                        output_files: vec!["b.txt".to_owned()],
+                        ..words(&["grep", "x"])
+                    },
+                ],
+            }],
+        );
     }
 
     #[test]
@@ -811,8 +911,8 @@ mod tests {
         );
         // シェル以外は、どの引数がコマンド文字列なのかが分からない。
         assert_eq!(
-            pipelines("ssh host 'for f (*.txt) echo $f'"),
-            [single(words(&["ssh", "host", "for f (*.txt) echo $f"]))],
+            pipelines("watch 'for f (*.txt) echo $f'"),
+            [single(words(&["watch", "for f (*.txt) echo $f"]))],
         );
         // `-c`の値より後ろの引数は、コマンド文字列への引数。
         assert_eq!(
@@ -830,7 +930,7 @@ mod tests {
         for source in [
             "zsh -c 'for f (*.txt) sed -i s/a/b/ $f'",
             "bash -lc 'if true; then'",
-            "docker exec app sh -c 'echo \"unterminated'",
+            "sudo sh -c 'echo \"unterminated'",
             // コマンド文字列の中のコマンド置換だけが解析できない場合も同じ。
             "bash -c 'echo \"$(if true; then)\"'",
         ] {

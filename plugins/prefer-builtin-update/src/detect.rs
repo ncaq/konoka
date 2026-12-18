@@ -777,9 +777,35 @@ mod tests {
             Some(Denial::SedOrAwk { writes_file: true }),
         );
         assert_eq!(
-            detect("ssh host \"awk '{print \\$1}' a.txt\""),
+            detect("nix-shell -p gawk --run \"awk '{print \\$1}' a.txt\""),
             Some(Denial::SedOrAwk { writes_file: false }),
         );
+    }
+
+    #[test]
+    fn skips_command_run_in_other_environment() {
+        // リモートやコンテナの中のファイルは組み込みのツールで扱えないので、検査しない。
+        for command in [
+            "ssh host 'sed -n 1p /etc/hosts'",
+            "ssh host sed -i s/a/b/ /etc/hosts",
+            "ssh host \"grep -v x a.txt > b.txt\"",
+            "ssh host bash -c 'sed -i s/a/b/ /etc/hosts'",
+            "timeout 60 ssh host awk 1 /etc/hosts",
+            "docker exec app sh -c 'sed -i s/a/b/ /etc/hosts'",
+            "docker compose exec web perl -pi -e s/a/b/ f",
+            "podman exec app node -e 'fs.writeFileSync(\"a\", \"x\")'",
+            "kubectl exec pod -- awk '{print $1}' f",
+        ] {
+            assert!(detect(command).is_none(), "{command} should be skipped");
+        }
+    }
+
+    #[test]
+    fn detects_local_part_of_command_run_in_other_environment() {
+        // 二重引用符の中のコマンド置換は、手元のシェルが展開する。
+        assert!(detect("ssh host \"echo $(sed -n 1p a.txt)\"").is_some());
+        // 手元側のパイプとリダイレクトは、手元のファイルへ書き込む。
+        assert!(detect("ssh host cat a.txt | grep -v x > b.txt").is_some());
     }
 
     #[test]
