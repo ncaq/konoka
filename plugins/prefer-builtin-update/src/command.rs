@@ -74,6 +74,26 @@ fn is_assignment(word: &str) -> bool {
     })
 }
 
+/// ラッパーへのオプションが、値を次の単語に取るか。
+///
+/// 短いオプションは`sudo -Hu root`のように結合して書けるので、文字を前から順に見る。
+/// 値を取るオプションの文字が最後にあれば、値は次の単語にある。
+/// `-uroot`のように後ろに文字が続いていれば、それが値なので、次の単語は値ではない。
+fn takes_next_word(wrapper: &Wrapper, option: &str) -> bool {
+    if option.starts_with("--") {
+        return wrapper.value_options.contains(&option);
+    }
+    let cluster = option.strip_prefix('-').unwrap_or(option);
+    let value_option = cluster.char_indices().find(|(_, c)| {
+        wrapper.value_options.iter().any(|option| {
+            option
+                .strip_prefix('-')
+                .is_some_and(|name| name.chars().eq([*c]))
+        })
+    });
+    value_option.is_some_and(|(index, c)| index + c.len_utf8() == cluster.len())
+}
+
 /// `start`番目の単語をコマンド名として、
 /// `WRAPPERS`を辿った先で実際に実行されるコマンドの位置を返す。
 ///
@@ -95,9 +115,9 @@ fn executed_command(words: &[String], start: usize) -> Option<usize> {
                 // オプション終端。残りのオプション以外の引数の後ろが実行するコマンド。
                 index += 1 + operands;
                 break;
-            } else if wrapper.value_options.contains(&word) {
-                index += 2;
-            } else if word.starts_with('-') || is_assignment(word) {
+            } else if word.starts_with('-') {
+                index += if takes_next_word(wrapper, word) { 2 } else { 1 };
+            } else if is_assignment(word) {
                 index += 1;
             } else if operands > 0 {
                 operands -= 1;
