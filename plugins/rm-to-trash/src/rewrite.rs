@@ -863,6 +863,23 @@ mod tests {
     }
 
     #[test]
+    fn rewrites_rm_reached_by_two_exec_options_once() {
+        // ラッパーへのオプションの位置に`-exec`があると、2つの`-exec`が同じ`rm`に行き着く。
+        assert_eq!(
+            rewrite("find . -exec env -exec rm {} \\;").as_deref(),
+            Some("find . -exec env -exec trash {} \\;"),
+        );
+        assert_eq!(
+            rewrite("fd -x nohup -x rm a").as_deref(),
+            Some("fd -x nohup -x trash a"),
+        );
+        assert_eq!(
+            rewrite("rm a; find . -exec env -exec rm {} \\; ; rm b").as_deref(),
+            Some("trash a; find . -exec env -exec trash {} \\; ; trash b"),
+        );
+    }
+
+    #[test]
     fn skips_rm_at_unknown_position() {
         // 入れ子のバッククォートの中は位置を特定できないので、他の`rm`も書き換えない。
         assert!(rewrite("rm a; echo `echo \\`rm b\\``").is_none());
