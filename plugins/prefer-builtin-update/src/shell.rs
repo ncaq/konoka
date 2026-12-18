@@ -55,9 +55,31 @@ const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "ksh"];
 /// シェル以外で、引数をシェルのコマンド文字列として実行するコマンド。
 const COMMAND_STRING_RUNNERS: [&str; 5] = ["eval", "ssh", "nix-shell", "watch", "hyperfine"];
 
-/// `-c`や`-lc`のように、シェルにコマンド文字列を渡す短いフラグか。
-fn is_command_string_flag(word: &str) -> bool {
-    word.starts_with('-') && !word.starts_with("--") && word.contains('c')
+/// シェルへの引数から、`-c`に渡されたコマンド文字列の位置を探す。
+///
+/// `args`はシェルの名前より後ろの引数。
+/// `-c`は`-lc`のように他の短いオプションと結合して書ける。
+///
+/// シェルは、オプションでない最初の引数をスクリプトファイルとして扱う。
+/// それより後ろはスクリプトへの引数なので、そこで探すのをやめる。
+/// `-o pipefail`のようにオプションの名前を次の引数に取るオプションは、次の引数を読み飛ばす。
+fn shell_command_string(args: &[String]) -> Option<usize> {
+    let mut index = 0;
+    loop {
+        let arg = args.get(index)?;
+        if arg == "--" || !arg.starts_with(['-', '+']) {
+            return None;
+        }
+        let is_short = !arg.starts_with("--");
+        if is_short && arg.starts_with('-') && arg.contains('c') {
+            return (index + 1 < args.len()).then_some(index + 1);
+        }
+        index += if is_short && arg.ends_with(['o', 'O']) {
+            2
+        } else {
+            1
+        };
+    }
 }
 
 fn parse_program(source: &str) -> Result<Program, ParseError> {
@@ -329,7 +351,7 @@ impl Script {
     /// `docker exec app sh -c '...'`のような別のコマンド越しの起動も拾うため、
     /// コマンド名の位置にあるかは問わない。
     ///
-    /// シェルの名前より後ろで最初に現れた`-c`の直後の引数は、確実にコマンド文字列なので、
+    /// 最初に現れたシェルの`-c`に渡された引数は、確実にコマンド文字列なので、
     /// 解析できなければ他のコマンドと同じようにエラーとして記録する。
     ///
     /// それ以外は、どの引数がコマンド文字列なのかがコマンドごとに違うので、
@@ -337,19 +359,19 @@ impl Script {
     /// コマンド文字列でない引数も解析することになるので、
     /// 解析できなくてもエラーとして記録しない。
     fn command_strings(&mut self, words: &[String]) {
-        let is_shell = |word: &String| SHELLS.contains(&basename(word));
-        let runner = words
+        let shell = words
             .iter()
-            .position(|word| is_shell(word) || COMMAND_STRING_RUNNERS.contains(&basename(word)));
-        let Some(runner) = runner else {
+            .position(|word| SHELLS.contains(&basename(word)));
+        let other = words
+            .iter()
+            .position(|word| COMMAND_STRING_RUNNERS.contains(&basename(word)));
+        let Some(runner) = shell.into_iter().chain(other).min() else {
             return;
         };
-        let args = &words[runner + 1..];
-        let certain = is_shell(&words[runner])
-            .then(|| args.iter().position(|arg| is_command_string_flag(arg)))
-            .flatten()
-            .map(|flag| flag + 1);
-        for (index, arg) in args.iter().enumerate() {
+        let certain = shell.and_then(|shell| {
+            shell_command_string(&words[shell + 1..]).map(|index| shell + 1 + index)
+        });
+        for (index, arg) in words.iter().enumerate().skip(runner + 1) {
             let is_certain = certain == Some(index);
             if !is_certain && !arg.contains(char::is_whitespace) {
                 continue;
