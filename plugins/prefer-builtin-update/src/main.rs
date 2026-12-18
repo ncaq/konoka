@@ -9,6 +9,7 @@
 //!
 //! このモジュールはI/Oモジュールを呼び出しdetectへ橋渡しするエントリポイント。
 
+mod command;
 mod denial;
 mod detect;
 mod inline_script;

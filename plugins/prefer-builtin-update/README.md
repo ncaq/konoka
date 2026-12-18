@@ -259,11 +259,20 @@ in-place編集のフラグも、
 
 sedとawkとgrepはコマンド名の位置にある場合だけを対象にするので、
 `grep -rn sed src/`の検索語や`git commit -m "replace sed"`のメッセージ中の単語は誤検知しません。
-コマンド名の位置は、
-各コマンドの先頭の単語に加えて、
-`env`や`sudo`や`xargs`などの後ろと、
-`find -exec`の後ろとして判定します。
-`sudo -u root sed`のようなオプションの値の後ろにあるコマンド名は見逃します。
+コマンド名の位置は、各コマンドの先頭の単語です。
+先頭が別のコマンドを実行するコマンドなら、それが実行するコマンドの名前まで辿ります。
+`find -exec`の後ろも同じように辿ります。
+辿る時は、`sudo -u root sed`の`root`のような値を取るオプションの値と、
+`timeout 60 sed`の`60`のようなコマンドより前に取る引数を読み飛ばします。
+辿る対象のコマンドは以下の通りです。
+
+- `env`、`sudo`、`doas`
+- `command`、`builtin`、`exec`
+- `nice`、`nohup`、`time`、`timeout`、`stdbuf`
+- `xargs`、`busybox`
+
+`ionice -c 3 sed -n 1p a.txt`のような、ここに無いコマンド越しのsedとawkとgrepは見逃します。
+in-place編集のフラグとインラインスクリプトは、コマンド名の位置を問わずに検出します。
 
 構文解析できないコマンドは検査できません。
 zsh固有の構文には対応していないので、

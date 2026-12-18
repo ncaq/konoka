@@ -3,6 +3,7 @@
 //! brush-parserでbashの文法として解析した構文木を、
 //! 検出ロジックが使うパイプラインと単語の並びへ平坦化する。
 
+use crate::command::basename;
 use brush_parser::ast::{
     AndOr, Command, CommandPrefixOrSuffixItem, CompoundCommand, CompoundList, ExtendedTestExpr,
     FunctionBody, IoFileRedirectKind, IoFileRedirectTarget, IoRedirect, Program, SimpleCommand,
@@ -43,11 +44,6 @@ pub(crate) struct Script {
     ///
     /// 解析できた部分のパイプラインは`pipelines`に残る。
     pub(crate) parse_error: Option<String>,
-}
-
-/// パス付きで書かれたコマンド名からコマンド名本体を取り出す。
-pub(crate) fn basename(word: &str) -> &str {
-    word.rsplit('/').next().unwrap_or(word)
 }
 
 /// `-c`でコマンド文字列を受け取るシェル。

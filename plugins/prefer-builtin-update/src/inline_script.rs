@@ -4,9 +4,10 @@
 //! スクリプトの本文をコマンドラインや標準入力で処理系へ直接渡す実行を検出する。
 //! ファイルへ書き込むかどうかは問わない。
 
+use crate::command::basename;
 use crate::denial::Denial;
 use crate::interpreter::{Interpreter, interpreter_of};
-use crate::shell::{Script, basename};
+use crate::shell::Script;
 
 /// スクリプト処理系のコマンドラインの文法。
 ///

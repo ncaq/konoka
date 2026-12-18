@@ -1,13 +1,14 @@
 //! ファイル書き換えコマンドの検出ロジック。
 
+use crate::command::{basename, command_positions};
 use crate::denial::Denial;
 use crate::interpreter::interpreter_of;
-use crate::shell::{Pipeline, Script, Stage, basename};
+use crate::shell::{Pipeline, Script, Stage};
 
 /// in-place編集フラグ(`-i`)を持ちうるコマンドか。
 ///
 /// sedはコマンドごと拒否するが、
-/// `sudo -u root sed -i`のようにコマンド名の位置と判定できない場合に備えて残す。
+/// `ionice sed -i`のように知らないコマンド越しでコマンド名の位置と判定できない場合に備えて残す。
 fn is_inplace_capable(word: &str) -> bool {
     matches!(basename(word), "sed" | "perl" | "ruby")
 }
@@ -135,57 +136,6 @@ fn is_rejected_command(name: &str) -> bool {
 /// `grep -v`で行を消した結果を一時ファイルへ出力して書き戻すような使い方を止める。
 fn is_filter_command(name: &str) -> bool {
     matches!(name, "grep" | "egrep" | "fgrep")
-}
-
-/// 後ろに別のコマンドを取るコマンド。
-///
-/// これらの後ろの単語も引き続きコマンド名の位置にあるものとして扱う。
-/// `xargs -0 sed`のように直後に続く`-`で始まるオプションは読み飛ばすが、
-/// `sudo -u root sed`のようなオプションの値はコマンド名と区別できない。
-///
-/// `if`や`while`のような予約語の後ろは、構文解析の時点で別のコマンドに分かれている。
-#[rustfmt::skip]
-const COMMAND_PREFIXES: [&str; 12] = [
-    "env", "sudo", "doas", "command", "builtin", "exec", "nice", "nohup", "time", "xargs",
-    "stdbuf", "busybox",
-];
-
-/// findで後ろにコマンドを取るオプション。
-const FIND_EXEC_OPTIONS: [&str; 4] = ["-exec", "-execdir", "-ok", "-okdir"];
-
-/// `NAME=value`形式の変数代入か。
-fn is_assignment(word: &str) -> bool {
-    word.split_once('=').is_some_and(|(name, _)| {
-        let mut chars = name.chars();
-        chars
-            .next()
-            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-            && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-    })
-}
-
-/// 単純コマンドの単語のうち、コマンド名の位置にある単語の添字を列挙する。
-///
-/// 先頭の単語がコマンド名の位置になる。
-/// `COMMAND_PREFIXES`の後ろと`find -exec`の後ろも引き続きコマンド名の位置として扱う。
-/// `env LC_ALL=C sed`のような`COMMAND_PREFIXES`の後ろの変数代入は読み飛ばす。
-fn command_positions(words: &[String]) -> Vec<usize> {
-    let mut positions = Vec::new();
-    let mut expecting = true;
-    let mut after_prefix = false;
-    for (i, word) in words.iter().enumerate() {
-        if !expecting {
-            expecting = FIND_EXEC_OPTIONS.contains(&word.as_str());
-            continue;
-        }
-        if is_assignment(word) || (after_prefix && word.starts_with('-')) {
-            continue;
-        }
-        positions.push(i);
-        after_prefix = COMMAND_PREFIXES.contains(&basename(word));
-        expecting = after_prefix;
-    }
-    positions
 }
 
 /// 出力先にしてもファイルの書き換えにならない特殊ファイル。
@@ -388,12 +338,33 @@ mod tests {
 
     #[test]
     fn detects_sed_inplace_after_option_value() {
-        // `sudo -u root sed`のsedはコマンド名の位置と判定できないが、
-        // in-place編集のフラグがあれば検出する。
         assert_eq!(
             detect("sudo -u root sed -i 's/foo/bar/' main.rs"),
             Some(Denial::SedOrAwk { writes_file: true }),
         );
+    }
+
+    #[test]
+    fn detects_inplace_behind_unknown_wrapper() {
+        // 知らないコマンド越しではコマンド名の位置と判定できないが、
+        // in-place編集のフラグがあれば検出する。
+        assert_eq!(
+            detect("ionice -c 3 sed -i 's/foo/bar/' main.rs"),
+            Some(Denial::SedOrAwk { writes_file: true }),
+        );
+        assert_eq!(
+            detect("ionice -c 3 perl -pi -e 's/foo/bar/' main.rs"),
+            Some(Denial::InPlaceEdit {
+                command: "perl".to_owned()
+            }),
+        );
+    }
+
+    #[test]
+    fn skips_read_only_rejected_command_behind_unknown_wrapper_as_false_negative() {
+        // 知らないコマンド越しの読み取り専用のsedは、コマンド名の位置と判定できないので見逃す。
+        // READMEの「位置づけと限界」で許容と明記した挙動を固定する。
+        assert!(detect("ionice -c 3 sed -n 1p main.rs").is_none());
     }
 
     #[test]
@@ -746,6 +717,35 @@ mod tests {
         ] {
             assert!(detect(command).is_some(), "{command} should be detected");
         }
+    }
+
+    #[test]
+    fn detects_rejected_command_after_option_value_of_prefix_command() {
+        // `sudo -u root`の`root`のようなオプションの値や、
+        // `timeout 60`の`60`のようなコマンドより前の引数を、実行されるコマンドと取り違えない。
+        for command in [
+            "sudo -u root sed -n 1p a.txt",
+            "timeout 60 awk '{print}' a.txt",
+            "find . -name '*.hs' | xargs -n 1 sed -n 1p",
+            "nice -n 5 awk '{print}' a.txt",
+            "env -u LANG sed -n 1p a.txt",
+        ] {
+            assert_eq!(
+                detect(command),
+                Some(Denial::SedOrAwk { writes_file: false }),
+                "{command} should be detected",
+            );
+        }
+        // ファイルへ書き込むフィルタも同じ。
+        assert!(detect("sudo -u root grep -v x a.txt > b.txt").is_some());
+        assert!(detect("grep -v x a.txt | sudo -u root tee b.txt").is_some());
+    }
+
+    #[test]
+    fn skips_rejected_command_name_as_argument_behind_prefix_command() {
+        // ラッパーが実行するコマンドへの引数は、実行されるコマンドではない。
+        assert!(detect("sudo grep -rn sed src/").is_none());
+        assert!(detect("timeout 60 rg awk src/").is_none());
     }
 
     #[test]
