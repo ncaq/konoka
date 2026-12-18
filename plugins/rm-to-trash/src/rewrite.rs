@@ -869,6 +869,34 @@ mod tests {
     }
 
     #[test]
+    fn skips_exec_option_inside_executed_command() {
+        // `-exec`で実行されるコマンドの引数に書かれた`-exec`は、`find`のオプションではない。
+        // 後ろの`rm`は`echo`の引数。
+        assert!(rewrite("find . -exec echo -exec rm {} \\;").is_none());
+        assert!(rewrite("find . -exec echo -exec rm {} +").is_none());
+        assert!(rewrite("fd -x echo -x rm a").is_none());
+        assert!(rewrite("fd -X echo --exec rm").is_none());
+    }
+
+    #[test]
+    fn rewrites_rm_of_every_exec_option() {
+        // コマンドの終わりの後ろは`find`の式に戻るので、次の`-exec`も探す。
+        assert_eq!(
+            rewrite("find . -exec echo {} \\; -exec rm {} \\;").as_deref(),
+            Some("find . -exec echo {} \\; -exec trash {} \\;"),
+        );
+        assert_eq!(
+            rewrite("find . -exec rm {} \\; -o -exec rm -f {} + -print").as_deref(),
+            Some("find . -exec trash {} \\; -o -exec trash -f {} + -print"),
+        );
+        // 互換性のないフラグは、その`-exec`のコマンドの中だけを見る。
+        assert_eq!(
+            rewrite("find . -exec rm {} \\; -exec ls -I x {} \\;").as_deref(),
+            Some("find . -exec trash {} \\; -exec ls -I x {} \\;"),
+        );
+    }
+
+    #[test]
     fn rewrites_rm_reached_by_two_exec_options_once() {
         // ラッパーへのオプションの位置に`-exec`があると、2つの`-exec`が同じ`rm`に行き着く。
         assert_eq!(
