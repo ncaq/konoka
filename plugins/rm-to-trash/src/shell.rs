@@ -4,9 +4,9 @@
 //! 単純コマンドの単語の並びを、元のコマンド文字列の中での位置と一緒に取り出す。
 
 use brush_parser::ast::{
-    self, AndOr, Command, CommandPrefixOrSuffixItem, CompoundCommand, CompoundList,
-    ExtendedTestExpr, FunctionBody, IoFileRedirectTarget, IoRedirect, Program, SimpleCommand,
-    UnexpandedArithmeticExpr,
+    self, AndOr, Assignment, AssignmentName, AssignmentValue, Command, CommandPrefixOrSuffixItem,
+    CompoundCommand, CompoundList, ExtendedTestExpr, FunctionBody, IoFileRedirectTarget,
+    IoRedirect, Program, SimpleCommand, UnexpandedArithmeticExpr,
 };
 use brush_parser::word::{self, Parameter, ParameterExpr, WordPiece, WordPieceWithSource};
 use brush_parser::{ParseError, Parser, ParserOptions, unquote_str};
@@ -283,12 +283,45 @@ impl Script {
     fn item(&mut self, item: &CommandPrefixOrSuffixItem, source: &Source, words: &mut Vec<Word>) {
         match item {
             CommandPrefixOrSuffixItem::Word(word) => words.push(self.word(word, source)),
-            CommandPrefixOrSuffixItem::AssignmentWord(_, word) => {
+            CommandPrefixOrSuffixItem::AssignmentWord(assignment, word) => {
                 self.word(word, source);
+                self.assignment_subscripts(assignment);
             }
             CommandPrefixOrSuffixItem::IoRedirect(redirect) => self.redirect(redirect, source),
             CommandPrefixOrSuffixItem::ProcessSubstitution(_, subshell) => {
                 self.list(&subshell.list, source);
+            }
+        }
+    }
+
+    /// 代入の添字のうち、単語の全体を辿るだけでは見つからないコマンド置換を辿る。
+    ///
+    /// `x['$(rm a)']=1`や`x+=(['$(rm a)']=1)`の添字は、通常の配列なら算術式として評価されて、
+    /// `'`に囲まれたコマンド置換も実行される。
+    /// 代入の単語は引用符の外の規則で辿るので、`'`を含む添字だけをここで辿り直す。
+    /// `${x[...]}`の添字と同じ理由で、中は位置を特定できないものとして扱う。
+    ///
+    /// `echo x['$(rm a)']=1`のような、代入に見えるだけの引数も構文木では同じ形になる。
+    /// この`rm`は実行されないが、区別せずに書き換えない側へ倒す。
+    fn assignment_subscripts(&mut self, assignment: &Assignment) {
+        let name = match &assignment.name {
+            AssignmentName::ArrayElementName(_, index) => Some(index.as_str()),
+            AssignmentName::VariableName(_) => None,
+        };
+        let keys = match &assignment.value {
+            AssignmentValue::Array(elements) => elements.as_slice(),
+            AssignmentValue::Scalar(_) => &[],
+        };
+        let keys = keys
+            .iter()
+            .filter_map(|(key, _)| Some(key.as_ref()?.value.as_str()));
+        for subscript in name.into_iter().chain(keys) {
+            if subscript.contains('\'') {
+                self.expansions(&Expandable {
+                    text: subscript,
+                    start: None,
+                    quoted: true,
+                });
             }
         }
     }
