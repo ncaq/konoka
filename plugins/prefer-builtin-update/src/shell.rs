@@ -611,6 +611,36 @@ mod tests {
     }
 
     #[test]
+    fn flattens_command_substitutions_in_arithmetic() {
+        for source in [
+            "echo $(( $(sed 1p a) + 1 ))",
+            "echo \"$(( `sed 1p a` + 1 ))\"",
+            "(( x = $(sed 1p a) ))",
+            "for (( i = $(sed 1p a); i < 1; i++ )); do :; done",
+            "for (( i = 0; i < $(sed 1p a); i++ )); do :; done",
+            "for (( i = 0; i < 1; i += $(sed 1p a) )); do :; done",
+        ] {
+            let found = pipelines(source);
+            assert!(
+                found.contains(&single(words(&["sed", "1p", "a"]))),
+                "{source} should contain the nested command: {found:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn parses_arithmetic_without_command_substitution() {
+        // 演算子に`>`や`&&`や括弧を含む算術式でも、解析エラーにはならない。
+        assert_eq!(
+            pipelines("(( x > 3 && (y < 2) )) && echo $(( x << 2 | y ))"),
+            [
+                single(Stage::default()),
+                single(words(&["echo", "$(( x << 2 | y ))"])),
+            ],
+        );
+    }
+
+    #[test]
     fn skips_command_substitution_in_quoted_heredoc() {
         // 区切り文字を引用符で囲んだヒアドキュメントの本文は展開されない。
         assert_eq!(

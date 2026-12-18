@@ -759,6 +759,12 @@ mod tests {
     }
 
     #[test]
+    fn detects_rejected_command_in_arithmetic() {
+        assert!(detect("echo $(( $(sed -n 1p a.txt) + 1 ))").is_some());
+        assert!(detect("(( x = $(awk 'NR == 1' a.txt) ))").is_some());
+    }
+
+    #[test]
     fn detects_rejected_command_in_subshell() {
         assert!(detect("(cd src && sed -n 1p a.txt)").is_some());
     }

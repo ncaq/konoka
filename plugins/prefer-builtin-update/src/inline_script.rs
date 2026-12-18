@@ -350,6 +350,7 @@ mod tests {
     fn detects_python_in_command_substitution() {
         assert!(detect_inline_script("x=$(python3 -c 'print(1)')").is_some());
         assert!(detect_inline_script("echo \"$(python3 -c 'print(1)')\"").is_some());
+        assert!(detect_inline_script("echo $(( $(python3 -c 'print(1)') + 1 ))").is_some());
     }
 
     #[test]
