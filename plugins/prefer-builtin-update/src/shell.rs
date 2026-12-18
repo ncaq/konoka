@@ -833,6 +833,59 @@ mod tests {
     }
 
     #[test]
+    fn finds_shell_command_string_behind_other_runner() {
+        // シェルより前にコマンド文字列を取る別のコマンドがあっても、`-c`の値は確実にコマンド文字列。
+        assert!(
+            Script::parse("watch -n1 bash -c 'if true; then'")
+                .parse_error
+                .is_some()
+        );
+        assert_eq!(
+            pipelines("watch bash -c sed"),
+            [
+                single(words(&["watch", "bash", "-c", "sed"])),
+                single(words(&["sed"]))
+            ],
+        );
+    }
+
+    #[test]
+    fn finds_shell_command_string_after_option_with_value() {
+        // `-o pipefail`の`pipefail`はオプションの値で、スクリプトファイルではない。
+        for source in [
+            "bash -euo pipefail -c 'if true; then'",
+            "bash -o pipefail -o errexit -c 'if true; then'",
+            "bash +o posix -c 'if true; then'",
+            "bash --norc -c 'if true; then'",
+        ] {
+            let script = Script::parse(source);
+            assert!(
+                script.parse_error.is_some(),
+                "{source} should not be parsed"
+            );
+        }
+    }
+
+    #[test]
+    fn ignores_flag_of_script_run_by_shell() {
+        // オプションでない最初の引数はスクリプトファイルで、それより後ろはスクリプトへの引数。
+        // `-c`を含むフラグがあっても、シェルにコマンド文字列を渡してはいない。
+        assert_eq!(
+            pipelines("bash deploy.sh -cfg \"it's a (x\""),
+            [single(words(&["bash", "deploy.sh", "-cfg", "it's a (x"]))],
+        );
+        assert_eq!(
+            pipelines("bash -- run.sh -c \"it's a (x\""),
+            [single(words(&["bash", "--", "run.sh", "-c", "it's a (x"]))],
+        );
+        // スクリプトへの引数は、空白を含まなければ辿らない。
+        assert_eq!(
+            pipelines("bash run.sh -c sed"),
+            [single(words(&["bash", "run.sh", "-c", "sed"]))],
+        );
+    }
+
+    #[test]
     fn parses_empty() {
         assert_eq!(pipelines(""), []);
         assert_eq!(pipelines("  \n"), []);
