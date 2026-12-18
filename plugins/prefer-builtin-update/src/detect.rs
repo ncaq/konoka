@@ -2,75 +2,7 @@
 
 use crate::denial::Denial;
 use crate::interpreter::interpreter_of;
-use std::iter::Peekable;
-use std::str::Chars;
-use winnow::Parser;
-use winnow::combinator::{alt, repeat};
-use winnow::token::{one_of, take_while};
-
-/// シェルコマンドを構成する最小単位のトークン。
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Tok<'s> {
-    /// 連続する空白文字。
-    Whitespace(&'s str),
-    /// シェルメタ文字を1文字単位で保持する。`&&`は2連続の`Punctuation('&')`になる。
-    Punctuation(char),
-    /// 上記以外の連続文字列。コマンド名や引数に相当する。
-    Word(&'s str),
-}
-
-impl Tok<'_> {
-    /// 元のコマンド文字列上でこのトークンが占めるバイト長。
-    pub(crate) fn byte_len(&self) -> usize {
-        match self {
-            Tok::Whitespace(s) | Tok::Word(s) => s.len(),
-            Tok::Punctuation(c) => c.len_utf8(),
-        }
-    }
-}
-
-const SHELL_PUNCTUATION: [char; 10] = ['(', ')', '{', '}', '<', '>', ';', '&', '|', '`'];
-
-fn is_shell_special(c: char) -> bool {
-    c.is_whitespace() || SHELL_PUNCTUATION.contains(&c)
-}
-
-fn whitespace<'s>(input: &mut &'s str) -> winnow::Result<Tok<'s>> {
-    take_while(1.., |c: char| c.is_whitespace())
-        .map(Tok::Whitespace)
-        .parse_next(input)
-}
-
-fn punctuation<'s>(input: &mut &'s str) -> winnow::Result<Tok<'s>> {
-    one_of(SHELL_PUNCTUATION)
-        .map(Tok::Punctuation)
-        .parse_next(input)
-}
-
-fn word<'s>(input: &mut &'s str) -> winnow::Result<Tok<'s>> {
-    take_while(1.., |c: char| !is_shell_special(c))
-        .map(Tok::Word)
-        .parse_next(input)
-}
-
-fn token<'s>(input: &mut &'s str) -> winnow::Result<Tok<'s>> {
-    alt((whitespace, punctuation, word)).parse_next(input)
-}
-
-/// コマンド文字列をトークン列に分割する。
-///
-/// 任意の文字は空白・シェルメタ文字・その他のいずれかとして必ず消費されるため、
-/// このパースは失敗しない。
-pub(crate) fn tokenize(input: &str) -> Vec<Tok<'_>> {
-    repeat(0.., token)
-        .parse(input)
-        .expect("every character should be consumed as whitespace, punctuation, or word")
-}
-
-/// パス付きで書かれたコマンド名からコマンド名本体を取り出す。
-pub(crate) fn basename(word: &str) -> &str {
-    word.rsplit('/').next().unwrap_or(word)
-}
+use crate::shell::{Pipeline, Script, Stage, basename};
 
 /// in-place編集フラグ(`-i`)を持ちうるコマンドか。
 ///
@@ -94,30 +26,12 @@ fn is_inplace_flag(arg: &str) -> bool {
         || (!arg.starts_with("--") && arg.starts_with('-') && arg.contains('i'))
 }
 
-/// `rest`(コマンド名より後ろのコマンド文字列)の、
-/// そのコマンド自身の引数にin-place編集フラグが含まれるか。
+/// コマンドの引数にin-place編集フラグが含まれるか。
 ///
-/// トークン列と違いシェルの引用符を解釈しながら、
-/// シェルメタ文字か改行までをそのコマンドの引数として読む。
-/// `sed -e 's/a/b/;s/c/d/' -i`のような引用符の中の`;`で走査をやめたり、
-/// `sed 's/a -i b/'`のような引用符の中の`-i`をフラグと取り違えたりしないようにするため。
-/// 改行より後ろは別のコマンドなので見ない。
-///
-/// 行末の`\`による行の継続は、
-/// `read_shell_word`が`\`の次の改行を単語に取り込むので跨いで読み進める。
-fn has_inplace_flag(rest: &str) -> bool {
-    let mut chars = rest.chars().peekable();
-    loop {
-        let word = read_shell_word(&mut chars);
-        if is_inplace_flag(&word) {
-            return true;
-        }
-        // 空の単語は引数の終わりか、`''`のような空の引用符。
-        // 後ろに空白が続くなら空の引用符なので読み進める。
-        if word.is_empty() && !matches!(chars.peek(), Some(' ' | '\t')) {
-            return false;
-        }
-    }
+/// 引数は引用符を外した単語なので、
+/// `sed 's/a -i b/'`のようなスクリプトの中の`-i`は1つの引数の一部でフラグにはならない。
+fn has_inplace_flag(args: &[String]) -> bool {
+    args.iter().any(|arg| is_inplace_flag(arg))
 }
 
 /// `open(`の引数の中に現れたら書き込みとみなす文字列。
@@ -204,19 +118,6 @@ fn has_write_pattern(command: &str) -> bool {
         })
 }
 
-/// 単語からコマンド名本体を取り出す。
-///
-/// パスに加えて、
-/// エイリアスを避けるための`\sed`の先頭の`\`も外す。
-///
-/// 引用符や末尾の`\`は外さない。
-/// トークン列は引用符を解釈しないため、
-/// `grep 'foo\|sed'`の`sed'`や`jq 'test("awk")'`の`"awk"`のような、
-/// 引用符の中で区切り文字の直後に来た単語をコマンド名と取り違えないようにするため。
-fn command_name(word: &str) -> &str {
-    basename(word.strip_prefix('\\').unwrap_or(word))
-}
-
 /// 用途を問わずコマンドごと拒否するコマンドの名前か。
 ///
 /// sedとawkはファイルの書き換えに使われることがほとんどで、
@@ -236,16 +137,17 @@ fn is_filter_command(name: &str) -> bool {
     matches!(name, "grep" | "egrep" | "fgrep")
 }
 
-/// 後ろに別のコマンドを取るコマンドや予約語。
+/// 後ろに別のコマンドを取るコマンド。
 ///
 /// これらの後ろの単語も引き続きコマンド名の位置にあるものとして扱う。
 /// `xargs -0 sed`のように直後に続く`-`で始まるオプションは読み飛ばすが、
 /// `sudo -u root sed`のようなオプションの値はコマンド名と区別できない。
+///
+/// `if`や`while`のような予約語の後ろは、構文解析の時点で別のコマンドに分かれている。
 #[rustfmt::skip]
-const COMMAND_PREFIXES: [&str; 20] = [
+const COMMAND_PREFIXES: [&str; 12] = [
     "env", "sudo", "doas", "command", "builtin", "exec", "nice", "nohup", "time", "xargs",
     "stdbuf", "busybox",
-    "if", "then", "elif", "else", "while", "until", "do", "!",
 ];
 
 /// findで後ろにコマンドを取るオプション。
@@ -262,254 +164,74 @@ fn is_assignment(word: &str) -> bool {
     })
 }
 
-/// コマンド名の位置にある単語と、
-/// 元のコマンド文字列上でその単語の直後に当たるバイト位置を列挙する。
+/// 単純コマンドの単語のうち、コマンド名の位置にある単語の添字を列挙する。
 ///
-/// 先頭と、`;`や`&&`や`|`や`(`や改行のようなコマンドの区切りの直後が、
-/// コマンド名の位置になる。
-/// 変数代入や`COMMAND_PREFIXES`の後ろも引き続きコマンド名の位置として扱う。
-/// `>`や`<`の直後の単語はリダイレクト先なのでコマンド名にはならない。
-/// `>&`や`&>`の`&`はリダイレクト演算子の一部なので区切りとみなさない。
-///
-/// トークン列はシェルの引用符を解釈しないため、
-/// 引用符の中でも区切り文字の直後の単語はコマンド名の位置とみなされる。
-/// トークンは元の文字列を隙間なく分割したものなので、
-/// トークンのバイト長を積算すれば元の文字列上の位置が分かる。
-fn command_words<'s>(tokens: &[Tok<'s>]) -> Vec<(&'s str, usize)> {
-    let mut words = Vec::new();
-    let mut end = 0;
+/// 先頭の単語がコマンド名の位置になる。
+/// `COMMAND_PREFIXES`の後ろと`find -exec`の後ろも引き続きコマンド名の位置として扱う。
+/// `env LC_ALL=C sed`のような`COMMAND_PREFIXES`の後ろの変数代入は読み飛ばす。
+fn command_positions(words: &[String]) -> Vec<usize> {
+    let mut positions = Vec::new();
     let mut expecting = true;
     let mut after_prefix = false;
-    let mut redirect_target = false;
-    for (i, tok) in tokens.iter().enumerate() {
-        end += tok.byte_len();
-        match tok {
-            Tok::Whitespace(s) => {
-                if s.contains('\n') {
-                    expecting = true;
-                    after_prefix = false;
-                }
-            }
-            Tok::Punctuation('<' | '>') => redirect_target = true,
-            Tok::Punctuation('&')
-                if redirect_target || matches!(tokens.get(i + 1), Some(Tok::Punctuation('>'))) => {}
-            Tok::Punctuation(_) => {
-                expecting = true;
-                after_prefix = false;
-                redirect_target = false;
-            }
-            Tok::Word(w) => {
-                if std::mem::take(&mut redirect_target) {
-                    continue;
-                }
-                if !expecting {
-                    expecting = FIND_EXEC_OPTIONS.contains(w);
-                    continue;
-                }
-                if is_assignment(w) || (after_prefix && w.starts_with('-')) {
-                    continue;
-                }
-                words.push((*w, end));
-                after_prefix = COMMAND_PREFIXES.contains(&command_name(w));
-                expecting = after_prefix;
-            }
+    for (i, word) in words.iter().enumerate() {
+        if !expecting {
+            expecting = FIND_EXEC_OPTIONS.contains(&word.as_str());
+            continue;
         }
+        if is_assignment(word) || (after_prefix && word.starts_with('-')) {
+            continue;
+        }
+        positions.push(i);
+        after_prefix = COMMAND_PREFIXES.contains(&basename(word));
+        expecting = after_prefix;
     }
-    words
+    positions
 }
 
 /// 出力先にしてもファイルの書き換えにならない特殊ファイル。
 const HARMLESS_OUTPUT_TARGETS: [&str; 4] = ["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"];
-
-/// 開き`"`の直後から閉じ`"`までを読み進めて中身を返す。
-///
-/// シェルのダブルクォートの中で`\`がエスケープになるのは一部の文字だけだが、
-/// 出力先の判定には影響しないので、
-/// `\`は種類を問わず次の1文字をエスケープするものとして扱う。
-fn read_double_quoted(chars: &mut Peekable<Chars>) -> String {
-    let mut content = String::new();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => break,
-            '\\' => content.extend(chars.next()),
-            c => content.push(c),
-        }
-    }
-    content
-}
-
-/// 空白とタブを読み飛ばしてから、
-/// 引用符を外しながらシェルの単語を1つ読み進めて返す。
-///
-/// 空白やシェルメタ文字の手前で止まり、それらは消費しない。
-/// 単語が無ければ空文字列を返す。
-fn read_shell_word(chars: &mut Peekable<Chars>) -> String {
-    while chars.next_if(|&c| c == ' ' || c == '\t').is_some() {}
-    let mut word = String::new();
-    while let Some(c) = chars.next_if(|&c| !is_shell_special(c)) {
-        match c {
-            '\'' => word.extend(chars.by_ref().take_while(|&c| c != '\'')),
-            '"' => word.push_str(&read_double_quoted(chars)),
-            '\\' => word.extend(chars.next()),
-            c => word.push(c),
-        }
-    }
-    word
-}
 
 /// 出力先の名前が通常のファイルを指すか。
 fn is_file_target(target: &str) -> bool {
     !target.is_empty() && !HARMLESS_OUTPUT_TARGETS.contains(&target)
 }
 
-/// `>`の直後から、
-/// リダイレクト演算子の残りと出力先を読み進めて、
-/// 出力先が通常のファイルか判定する。
-///
-/// `>&2`のようなファイル記述子の複製と`>(...)`のようなプロセス置換、
-/// `/dev/null`のような特殊ファイルは書き換えではないので`false`を返す。
-/// プロセス置換の`(`は呼び出し元で括弧の深さを数えるために消費しない。
-fn redirect_target_is_file(chars: &mut Peekable<Chars>) -> bool {
-    // `>>`による追記と`>|`による強制上書きの2文字目。
-    chars.next_if(|&c| c == '>' || c == '|');
-    if chars.next_if_eq(&'&').is_some() {
-        // 複製先のファイル記述子番号や`-`。
-        while chars.next_if(|&c| !is_shell_special(c)).is_some() {}
-        return false;
-    }
-    if chars.peek() == Some(&'(') {
-        return false;
-    }
-    is_file_target(&read_shell_word(chars))
+/// `tee`や`sponge`のように、標準入力をファイルへ書き込むコマンドか。
+fn writes_stdin_to_file(stage: &Stage) -> bool {
+    command_positions(&stage.words).into_iter().any(|position| {
+        matches!(basename(&stage.words[position]), "tee" | "sponge")
+            && stage.words[position + 1..]
+                .iter()
+                .any(|arg| !arg.starts_with('-') && is_file_target(arg))
+    })
 }
 
-/// パイプの直後から後続コマンドの名前と引数を読み進めて、
-/// `tee`や`sponge`のように標準入力をファイルへ書き込むコマンドか判定する。
-///
-/// 書き込むコマンドでなければコマンド名だけを消費して`false`を返す。
-fn pipes_into_file_writer(chars: &mut Peekable<Chars>) -> bool {
-    let name = read_shell_word(chars);
-    if !matches!(basename(&name), "tee" | "sponge") {
-        return false;
-    }
-    loop {
-        let arg = read_shell_word(chars);
-        if arg.is_empty() {
-            return false;
-        }
-        if !arg.starts_with('-') && is_file_target(&arg) {
-            return true;
-        }
-    }
-}
-
-/// コマンド名より後ろを走査して分かった、
-/// そのコマンドの入出力の性質。
-#[derive(Debug, Default)]
-pub(crate) struct IoScan {
-    /// 出力がファイルへ書き込まれる。
-    pub(crate) writes_file: bool,
-    /// コマンド自身の標準入力がヒアドキュメントかヒアストリング。
-    pub(crate) reads_heredoc: bool,
-}
-
-/// `rest`(コマンド名より後ろのコマンド文字列)から、
-/// そのコマンドの出力がファイルへ書き込まれるかと、
-/// 標準入力がヒアドキュメントかを調べる。
-///
-/// トークン列と違いシェルの引用符を解釈しながら、
-/// コマンドを含むパイプラインの終わり(`;`や`&&`や`||`や改行など)まで走査する。
-/// `grep 'a > b'`のような引数の中の`>`を、
-/// シェルのリダイレクトと取り違えないようにするため。
+/// `pipeline`の`index`番目のコマンドの出力がファイルへ書き込まれるか。
 ///
 /// 以下のいずれかをファイルへの書き込みとみなす。
 ///
-/// - 引用符の外のリダイレクト(`>`や`>>`や`>|`や`&>`)で標準出力をファイルへ向けている
+/// - リダイレクト(`>`や`>>`や`>|`や`&>`)で標準出力をファイルへ向けている
 /// - パイプで繋いだ`tee`や`sponge`でファイルへ書き込んでいる
 ///
 /// 出力を`sort`などの別コマンドに通してからリダイレクトする場合も、
 /// 書き込まれる内容は元のコマンドが作ったものなので、
-/// パイプでは止まらずにパイプラインの最後まで見る。
+/// パイプラインの最後のコマンドまでのリダイレクトを見る。
 ///
 /// 書き換えの結果を一時ファイルへ出力してから`cp`や`mv`で書き戻す手口を、
 /// 書き戻し側の書き方に依らず止めるため、
 /// 書き戻しの有無は見ずにファイルへの出力そのものを検出する。
-/// `2>`のような標準出力以外のリダイレクトは対象外。
-///
-/// ヒアドキュメント(`<<`)とヒアストリング(`<<<`)は、
-/// 最初のパイプより前にあるものだけをコマンド自身の入力とみなす。
-/// ヒアドキュメントの本文は改行の後ろにあり走査の対象外なので、
-/// `cat > a.txt <<'EOF'`と`cat <<'EOF' > a.txt`のどちらの順でも、
-/// 開始行だけを見て判定できる。
-///
-/// 括弧の深さを数えるので`<(...)`のようなプロセス置換の中の区切り文字では止まらず、
-/// コマンド自身が`$(...)`の中にある場合はその閉じ括弧で止まる。
-pub(crate) fn scan_io(rest: &str) -> IoScan {
-    let mut scan = IoScan::default();
-    let mut chars = rest.chars().peekable();
-    let mut depth: usize = 0;
-    // 最初のパイプより前のコマンド自身の引数を走査しているか。
-    let mut in_own_args = true;
-    // 直前の2文字。`2>`のようなファイル記述子番号付きのリダイレクトの判別に使う。
-    let mut prev: Option<char> = None;
-    let mut prev2: Option<char> = None;
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => {
-                chars.next();
-            }
-            '\'' => {
-                chars.by_ref().find(|&c| c == '\'');
-            }
-            '"' => {
-                read_double_quoted(&mut chars);
-            }
-            '(' => depth += 1,
-            ')' => match depth.checked_sub(1) {
-                Some(d) => depth = d,
-                None => break,
-            },
-            ';' | '\n' | '`' if depth == 0 => break,
-            '|' if depth == 0 => {
-                if chars.next_if_eq(&'|').is_some() {
-                    break;
-                }
-                // `|&`は標準エラー出力も一緒に渡すパイプ。
-                chars.next_if_eq(&'&');
-                in_own_args = false;
-                if pipes_into_file_writer(&mut chars) {
-                    scan.writes_file = true;
-                }
-            }
-            '&' => {
-                // `&>`と`&>>`は標準出力と標準エラー出力の両方をファイルへ向ける。
-                if chars.next_if_eq(&'>').is_some() {
-                    if redirect_target_is_file(&mut chars) {
-                        scan.writes_file = true;
-                    }
-                } else if depth == 0 {
-                    break;
-                }
-            }
-            // `<<`と`<<<`。
-            // 単独の`<`による入力のリダイレクトと`<(...)`のプロセス置換は対象外。
-            '<' if depth == 0 && in_own_args && chars.next_if_eq(&'<').is_some() => {
-                scan.reads_heredoc = true;
-            }
-            '>' => {
-                let fd_number = prev.is_some_and(|p| p.is_ascii_digit())
-                    && prev2.is_none_or(char::is_whitespace);
-                let stdout = !fd_number || prev == Some('1');
-                if redirect_target_is_file(&mut chars) && stdout {
-                    scan.writes_file = true;
-                }
-            }
-            _ => {}
-        }
-        prev2 = prev;
-        prev = Some(c);
-    }
-    scan
+/// `2>`のような標準出力以外のリダイレクトと、
+/// `>&2`のようなファイル記述子の複製と、
+/// `/dev/null`のような特殊ファイルへの出力は対象外。
+fn writes_file(pipeline: &Pipeline, index: usize) -> bool {
+    let redirected = pipeline.stages[index..]
+        .iter()
+        .flat_map(|stage| &stage.output_files)
+        .any(|target| is_file_target(target));
+    redirected
+        || pipeline.stages[index + 1..]
+            .iter()
+            .any(writes_stdin_to_file)
 }
 
 /// コマンド名の位置にある単語から、
@@ -520,20 +242,24 @@ pub(crate) fn scan_io(rest: &str) -> IoScan {
 /// sedとawkは、in-place編集のフラグか出力のファイルへの書き込みがあれば、
 /// ファイルへ書き込むものとして区別する。
 /// 代わりに案内するツールが変わるため。
-fn detect_command<'s>(command: &'s str, tokens: &[Tok<'s>]) -> Option<Denial<'s>> {
-    for (word, end) in command_words(tokens) {
-        let name = command_name(word);
-        let rest = &command[end..];
-        if is_rejected_command(name) {
-            let writes_file = has_inplace_flag(rest) || scan_io(rest).writes_file;
-            return Some(Denial::SedOrAwk { writes_file });
-        }
-        if is_filter_command(name) && scan_io(rest).writes_file {
-            return Some(Denial::FilterOutputToFile { command: name });
-        }
-        if name == "cat" {
-            let scan = scan_io(rest);
-            if scan.writes_file && scan.reads_heredoc {
+///
+/// ヒアドキュメント(`<<`)とヒアストリング(`<<<`)は、
+/// cat自身の標準入力に繋がっているものだけを対象にする。
+fn detect_command(script: &Script) -> Option<Denial> {
+    for (pipeline, index, stage) in script.stages() {
+        for position in command_positions(&stage.words) {
+            let name = basename(&stage.words[position]);
+            if is_rejected_command(name) {
+                let writes_file =
+                    has_inplace_flag(&stage.words[position + 1..]) || writes_file(pipeline, index);
+                return Some(Denial::SedOrAwk { writes_file });
+            }
+            if is_filter_command(name) && writes_file(pipeline, index) {
+                return Some(Denial::FilterOutputToFile {
+                    command: name.to_owned(),
+                });
+            }
+            if name == "cat" && stage.reads_heredoc && writes_file(pipeline, index) {
                 return Some(Denial::HeredocFile);
             }
         }
@@ -541,50 +267,50 @@ fn detect_command<'s>(command: &'s str, tokens: &[Tok<'s>]) -> Option<Denial<'s>
     None
 }
 
-/// 与えられたコマンド文字列からファイル書き換えを検出する。
+/// 解析したコマンド文字列からファイル書き換えを検出する。
+///
+/// `command`は解析する前のコマンド文字列で、
+/// ヒアドキュメントの本文も含めて書き込みパターンを探すために使う。
 ///
 /// 検出した場合は拒否する操作の種類を返し、
 /// 検出しなければ`None`を返す。
-pub fn detect(command: &str) -> Option<Denial<'_>> {
-    let tokens = tokenize(command);
-
+pub fn detect(command: &str, script: &Script) -> Option<Denial> {
     // sed/perl/rubyのin-place編集フラグ。
-    // トークンは元の文字列を隙間なく分割したものなので、
-    // バイト長を積算すればその単語の直後の位置が分かる。
-    let mut end = 0;
-    let inplace = tokens.iter().find_map(|t| {
-        end += t.byte_len();
-        match *t {
-            Tok::Word(w) if is_inplace_capable(w) && has_inplace_flag(&command[end..]) => {
-                Some(basename(w))
-            }
-            _ => None,
-        }
+    // コマンド名の位置にあるかは問わず、同じ単純コマンドの後ろの引数を見る。
+    let inplace = script.stages().find_map(|(_, _, stage)| {
+        stage.words.iter().enumerate().find_map(|(i, word)| {
+            (is_inplace_capable(word) && has_inplace_flag(&stage.words[i + 1..]))
+                .then(|| basename(word))
+        })
     });
     match inplace {
         // sedはコマンドごと拒否するので、
         // in-place編集を止めても別の書き方で再試行させないように同じ禁止文にまとめる。
         Some("sed") => return Some(Denial::SedOrAwk { writes_file: true }),
-        Some(command) => return Some(Denial::InPlaceEdit { command }),
+        Some(command) => {
+            return Some(Denial::InPlaceEdit {
+                command: command.to_owned(),
+            });
+        }
         None => {}
     }
 
     // sedとawkの使用と、grepなどの出力のファイルへの書き込みと、
     // catとヒアドキュメントによるファイルの作成。
-    if let Some(detected) = detect_command(command, &tokens) {
+    if let Some(detected) = detect_command(script) {
         return Some(detected);
     }
 
     // スクリプト処理系のワンライナーによる書き込み推定。
-    let interpreter = tokens.iter().find_map(|t| match *t {
-        Tok::Word(w) if is_interpreter(w) => Some(basename(w)),
-        _ => None,
-    });
+    let interpreter = script
+        .stages()
+        .flat_map(|(_, _, stage)| &stage.words)
+        .find(|word| is_interpreter(word));
     if let Some(interpreter) = interpreter
         && has_write_pattern(command)
     {
         return Some(Denial::WriteOneLiner {
-            command: interpreter,
+            command: basename(interpreter).to_owned(),
         });
     }
 
@@ -594,6 +320,13 @@ pub fn detect(command: &str) -> Option<Denial<'_>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// コマンド文字列を解析してから検出する。
+    fn detect(command: &str) -> Option<Denial> {
+        let script = Script::parse(command);
+        assert_eq!(script.parse_error, None, "{command} should be parsed");
+        super::detect(command, &script)
+    }
 
     #[test]
     fn detects_sed_inplace() {
@@ -699,7 +432,9 @@ mod tests {
     fn detects_perl_inplace_flag_after_script_with_separator() {
         assert_eq!(
             detect("perl -pe 's/a/b/; s/c/d/' -i a.txt"),
-            Some(Denial::InPlaceEdit { command: "perl" }),
+            Some(Denial::InPlaceEdit {
+                command: "perl".to_owned()
+            }),
         );
     }
 
@@ -717,7 +452,9 @@ mod tests {
         // 理由文に載るコマンド名の取り違えが起きないことを完全比較で固定する。
         assert_eq!(
             detect("perl -i -pe 's/foo/bar/' README.md"),
-            Some(Denial::InPlaceEdit { command: "perl" }),
+            Some(Denial::InPlaceEdit {
+                command: "perl".to_owned()
+            }),
         );
     }
 
@@ -730,7 +467,9 @@ mod tests {
     fn detects_ruby_inplace() {
         assert_eq!(
             detect("ruby -i -pe 'gsub(/foo/, \"bar\")' README.md"),
-            Some(Denial::InPlaceEdit { command: "ruby" }),
+            Some(Denial::InPlaceEdit {
+                command: "ruby".to_owned()
+            }),
         );
     }
 
@@ -739,7 +478,9 @@ mod tests {
         // パス付きでも理由文にはコマンド名本体だけが載る。
         assert_eq!(
             detect("/usr/bin/perl -i -pe 's/foo/bar/' README.md"),
-            Some(Denial::InPlaceEdit { command: "perl" }),
+            Some(Denial::InPlaceEdit {
+                command: "perl".to_owned()
+            }),
         );
     }
 
@@ -801,7 +542,9 @@ mod tests {
     fn detects_node_write_file() {
         assert_eq!(
             detect("node -e 'require(\"fs\").writeFileSync(\"a.txt\", \"x\")'"),
-            Some(Denial::WriteOneLiner { command: "node" }),
+            Some(Denial::WriteOneLiner {
+                command: "node".to_owned()
+            }),
         );
     }
 
@@ -846,7 +589,9 @@ mod tests {
     #[test]
     fn detects_every_write_open_pattern() {
         for pattern in WRITE_OPEN_PATTERNS {
-            let command = format!("python3 -c \"open('file', {pattern})\"");
+            // シェルの文法として正しくなるように、パターンが含まない方の引用符で本文を囲む。
+            let quote = if pattern.contains('"') { '\'' } else { '"' };
+            let command = format!("python3 -c {quote}open(file, {pattern}){quote}");
             assert!(
                 detect(&command).is_some(),
                 "pattern {pattern} should be detected",
@@ -975,6 +720,18 @@ mod tests {
     }
 
     #[test]
+    fn detects_rejected_command_with_quoted_name() {
+        // コマンド名を引用符で囲んでも実行されるコマンドは同じ。
+        for command in [
+            "'sed' -n 1p a.txt",
+            "\"awk\" 1 a.txt",
+            "s\"e\"d -n 1p a.txt",
+        ] {
+            assert!(detect(command).is_some(), "{command} should be detected");
+        }
+    }
+
+    #[test]
     fn detects_rejected_command_after_assignment() {
         assert!(detect("LC_ALL=C sed -n 1p a.txt").is_some());
     }
@@ -1007,6 +764,19 @@ mod tests {
     }
 
     #[test]
+    fn detects_rejected_command_in_command_string() {
+        // シェルへ渡すコマンド文字列は、引用符の中でも実行されるコマンドとして検査する。
+        assert_eq!(
+            detect("bash -c 'cd src && sed -i s/a/b/ main.rs'"),
+            Some(Denial::SedOrAwk { writes_file: true }),
+        );
+        assert_eq!(
+            detect("ssh host \"awk '{print \\$1}' a.txt\""),
+            Some(Denial::SedOrAwk { writes_file: false }),
+        );
+    }
+
+    #[test]
     fn detects_rejected_command_on_new_line() {
         assert!(detect("ls\nsed -n 1p a.txt").is_some());
     }
@@ -1033,12 +803,12 @@ mod tests {
     #[test]
     fn skips_rejected_command_name_in_message() {
         assert!(detect("git commit -m \"replace sed and awk\"").is_none());
+        assert!(detect("git commit -m \"sed -i is rejected\"").is_none());
     }
 
     #[test]
     fn skips_rejected_command_name_in_grep_alternation() {
-        // 引用符の中の`|`の直後でも、
-        // 引用符が付いたままの単語はコマンド名とみなさない。
+        // 引用符の中の`|`はパイプではなく検索パターンの一部。
         assert!(detect("grep -n 'foo\\|sed\\|awk' a.txt").is_none());
         assert!(detect("grep -n 'sed\\|awk' a.txt").is_none());
     }
@@ -1062,7 +832,9 @@ mod tests {
         );
         assert_eq!(
             detect(command),
-            Some(Denial::FilterOutputToFile { command: "grep" }),
+            Some(Denial::FilterOutputToFile {
+                command: "grep".to_owned()
+            }),
         );
     }
 
@@ -1072,7 +844,9 @@ mod tests {
             let command = format!("{name} -v x a.txt > b.txt");
             assert_eq!(
                 detect(&command),
-                Some(Denial::FilterOutputToFile { command: name }),
+                Some(Denial::FilterOutputToFile {
+                    command: name.to_owned()
+                }),
             );
         }
     }
@@ -1082,7 +856,9 @@ mod tests {
         // パス付きでも理由文にはコマンド名本体だけが載る。
         assert_eq!(
             detect("/usr/bin/grep -v x a.txt > b.txt"),
-            Some(Denial::FilterOutputToFile { command: "grep" }),
+            Some(Denial::FilterOutputToFile {
+                command: "grep".to_owned()
+            }),
         );
     }
 
@@ -1140,6 +916,18 @@ mod tests {
     #[test]
     fn detects_grep_piped_into_sponge() {
         assert!(detect("grep -v x a.txt | sponge a.txt").is_some());
+    }
+
+    #[test]
+    fn detects_grep_piped_into_tee_behind_prefix_command() {
+        assert!(detect("grep -v x a.txt | sudo tee b.txt").is_some());
+    }
+
+    #[test]
+    fn detects_grep_piped_into_redirected_compound_command() {
+        // 複合コマンドに付いたリダイレクトも、パイプラインの後ろのコマンドのリダイレクト。
+        let command = "grep -v x a.txt | while read -r line; do echo \"$line\"; done > b.txt";
+        assert!(detect(command).is_some());
     }
 
     #[test]
@@ -1352,17 +1140,17 @@ mod tests {
     }
 
     #[test]
-    fn skips_command_name_inside_quotes() {
-        // 引用符はコマンド名と同じ単語にくっつくため、
-        // 引用符が直接接するコマンド名は検出対象にならない。
+    fn skips_command_inside_quotes() {
+        // 引用符の中は1つの引数で、`;`の後ろに書かれていてもコマンドではない。
         assert!(detect("echo \"sed -i\"").is_none());
+        assert!(detect("echo \"a; sed -i x\"").is_none());
+        assert!(detect("echo 'a && grep -v x a.txt > b.txt'").is_none());
     }
 
     #[test]
-    fn detects_command_name_after_separator_inside_quotes() {
-        // クォート内でも`;`の後のコマンド名はトークン境界で裸のWordになるため、
-        // 誤検知として検出される。ワンライナー抑止側へ倒す方針として許容している。
-        assert!(detect("echo \"a; sed -i x\"").is_some());
+    fn skips_interpreter_name_inside_quotes() {
+        // 引用符の中の処理系の名前は引数の一部なので、ワンライナーとはみなさない。
+        assert!(detect("git commit -m \"reject node writeFileSync one-liners\"").is_none());
     }
 
     #[test]
