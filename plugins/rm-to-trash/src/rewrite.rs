@@ -728,6 +728,40 @@ mod tests {
     fn skips_rm_at_unknown_position() {
         // 入れ子のバッククォートの中は位置を特定できないので、他の`rm`も書き換えない。
         assert!(rewrite("rm a; echo `echo \\`rm b\\``").is_none());
+        // 算術式のコマンドの中も位置を特定できない。
+        assert!(rewrite("rm a; (( $(rm b) ))").is_none());
+    }
+
+    #[test]
+    fn rewrites_rm_inside_parameter_expansion_and_arithmetic() {
+        assert_eq!(
+            rewrite("echo ${x:-$(rm a)}").as_deref(),
+            Some("echo ${x:-$(trash a)}"),
+        );
+        assert_eq!(
+            rewrite("rm a; echo \"${x:-$(rm b)}\"").as_deref(),
+            Some("trash a; echo \"${x:-$(trash b)}\""),
+        );
+        assert_eq!(
+            rewrite("echo $(( $(rm a | wc -l) + 1 ))").as_deref(),
+            Some("echo $(( $(trash a | wc -l) + 1 ))"),
+        );
+    }
+
+    #[test]
+    fn does_not_leave_rm_inside_expanded_heredoc_body() {
+        // 展開されるヒアドキュメントの本文の中のコマンド置換は実行される。
+        // 外側の`rm`だけを書き換えて、本文の中の`rm`を残すことはしない。
+        for command in [
+            "rm a; cat <<EOF\n$(rm b)\nEOF",
+            "rm a; cat <<-EOF\n\t$(rm b)\n\tEOF",
+        ] {
+            let rewritten = rewrite(command);
+            assert!(
+                rewritten.as_ref().is_none_or(|r| !r.contains("rm b")),
+                "{command} should not be partially rewritten: {rewritten:?}",
+            );
+        }
     }
 
     #[test]

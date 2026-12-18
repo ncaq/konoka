@@ -428,12 +428,61 @@ mod tests {
             "case $(rm a) in x) : ;; esac",
             "[[ -n $(rm a) ]]",
             "echo 日本語$(rm a)",
+            // パラメータ展開と算術式の中。
+            "echo ${x:-$(rm a)}",
+            "echo \"${x:-$(rm a)}\"",
+            "echo ${x:-\"$(rm a)\"}",
+            "echo ${x:-${y:-$(rm a)}}",
+            "echo ${x/$(rm a)/b}",
+            "echo ${x:-`rm a`}",
+            "echo $(( $(rm a) + 1 ))",
+            "echo \"$(( 1 + $(rm a) ))\"",
+            "echo 日本語${x:-$(rm a)}",
+            // `case`のパターンと、複製するファイル記述子。
+            "case x in $(rm a)) : ;; esac",
+            "echo x >&$(rm a)",
         ] {
             let spans = rm_spans(source);
             assert_eq!(spans.len(), 1, "{source}");
             let span = spans[0].clone().expect("span should be located");
             assert_eq!(&source[span], "rm", "{source}");
             assert_spans_point_to_raw(source);
+        }
+    }
+
+    #[test]
+    fn finds_word_in_arithmetic_command_and_heredoc_body() {
+        // 位置を特定できるとは限らないが、実行されるコマンドとして見つける。
+        for source in [
+            "(( $(rm a) ))",
+            "for (( i = $(rm a); i < 1; i++ )); do :; done",
+            "for (( i = 0; i < $(rm a); i++ )); do :; done",
+            "for (( i = 0; i < 1; i += $(rm a) )); do :; done",
+            "cat <<EOF\n$(rm a)\nEOF",
+            "cat <<EOF\nx `rm a` y\nEOF",
+            "cat <<-EOF\n\t$(rm a)\n\tEOF",
+        ] {
+            assert_eq!(rm_spans(source).len(), 1, "{source}");
+            assert_spans_point_to_raw(source);
+        }
+    }
+
+    #[test]
+    fn follows_quoting_rules_inside_parameter_expansion() {
+        // 二重引用符の中では`'`はただの文字なので、囲まれたコマンド置換も実行される。
+        assert_eq!(rm_spans("echo \"${x:-'$(rm a)'}\""), [Some(14..16)]);
+        // 二重引用符の外では`'`は引用符なので、中身はただの文字列。
+        assert_eq!(rm_spans("echo ${x:-'$(rm a)'}"), []);
+    }
+
+    #[test]
+    fn ignores_parameter_expansion_without_command_substitution() {
+        for source in [
+            "echo $x $1 $# $? $@ ${x} ${#x} ${x[@]} ${!x} ${x:-rm} ${x%.*} ${x##*/}",
+            "echo ${x//a/b} ${x:1:2} ${x^^} ${x@Q} ${x:-\"a b\"} ${x:-'a b'} ${x//\\//_}",
+            "echo $((1 + 2)) $((x * (y + 1))) \"$((x))\"",
+        ] {
+            assert_eq!(commands(source).len(), 1, "{source}");
         }
     }
 
@@ -467,7 +516,9 @@ mod tests {
             [["echo", "rm a; rm b", "rm c"]]
         );
         assert_eq!(values("cat <<'EOF'\nrm a\nEOF"), [["cat"]]);
-        assert_eq!(values("cat <<EOF\n$(rm a)\nEOF"), [["cat"]]);
+        assert_eq!(values("cat <<EOF\nrm a\nEOF"), [["cat"]]);
+        // 終端の語に引用符が付いたヒアドキュメントの本文は展開されない。
+        assert_eq!(values("cat <<'EOF'\n$(rm a)\nEOF"), [["cat"]]);
     }
 
     #[test]
