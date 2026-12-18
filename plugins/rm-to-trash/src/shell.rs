@@ -1,0 +1,508 @@
+//! シェルのコマンド文字列の構文解析。
+//!
+//! brush-parserでbashの文法として解析した構文木から、
+//! 単純コマンドの単語の並びを、元のコマンド文字列の中での位置と一緒に取り出す。
+
+use brush_parser::ast::{
+    self, AndOr, Command, CommandPrefixOrSuffixItem, CompoundCommand, CompoundList,
+    ExtendedTestExpr, FunctionBody, IoFileRedirectTarget, IoRedirect, Program, SimpleCommand,
+};
+use brush_parser::word::{self, WordPiece, WordPieceWithSource};
+use brush_parser::{ParseError, Parser, ParserOptions, unquote_str};
+use std::ops::Range;
+
+/// 単純コマンドのコマンド名か引数。
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Word {
+    /// 引用符も含めて書かれた通りの文字列。
+    pub(crate) raw: String,
+    /// 引用符を外した文字列。
+    pub(crate) value: String,
+    /// 元のコマンド文字列の中で、書かれた通りの文字列が占めるバイト位置。
+    ///
+    /// 位置を特定できなければ`None`。
+    pub(crate) span: Option<Range<usize>>,
+}
+
+/// 解析したコマンド文字列。
+#[derive(Debug, Default)]
+pub(crate) struct Script {
+    /// コマンド文字列に含まれる全ての単純コマンドの、コマンド名と引数。
+    ///
+    /// 複合コマンドの本体やコマンド置換の中の単純コマンドも、入れ子を解いて並べる。
+    /// 変数代入とリダイレクトとプロセス置換は、単語には含めない。
+    pub(crate) commands: Vec<Vec<Word>>,
+    /// 解析できなかった部分があれば、最初に起きたエラーの説明。
+    ///
+    /// 解析できた部分の単純コマンドは`commands`に残る。
+    pub(crate) parse_error: Option<String>,
+}
+
+/// パス付きで書かれたコマンド名からコマンド名本体を取り出す。
+pub(crate) fn basename(word: &str) -> &str {
+    word.rsplit('/').next().unwrap_or(word)
+}
+
+fn parse_program(source: &str) -> Result<Program, ParseError> {
+    Parser::new(source.as_bytes(), &ParserOptions::default()).parse_program()
+}
+
+/// 解析している最中のコマンド文字列。
+///
+/// コマンド置換の中身は、外側とは別のコマンド文字列として解析する。
+struct Source<'s> {
+    text: &'s str,
+    /// 元のコマンド文字列の中で、このコマンド文字列が始まるバイト位置。
+    ///
+    /// 位置を特定できなければ`None`。
+    offset: Option<usize>,
+}
+
+impl Script {
+    /// コマンド文字列をbashの文法として解析する。
+    ///
+    /// 解析できない部分があっても失敗はせず、
+    /// 解析できた部分の単純コマンドと、最初に起きたエラーの説明を返す。
+    pub(crate) fn parse(source: &str) -> Script {
+        let mut script = Script::default();
+        script.source(&Source {
+            text: source,
+            offset: Some(0),
+        });
+        script
+    }
+
+    fn source(&mut self, source: &Source) {
+        match parse_program(source.text) {
+            Ok(program) => self.program(&program, source),
+            Err(error) => self.fail(&error),
+        }
+    }
+
+    fn fail(&mut self, error: &dyn std::fmt::Display) {
+        self.parse_error.get_or_insert_with(|| error.to_string());
+    }
+
+    fn program(&mut self, program: &Program, source: &Source) {
+        for list in &program.complete_commands {
+            self.list(list, source);
+        }
+    }
+
+    fn list(&mut self, list: &CompoundList, source: &Source) {
+        for item in &list.0 {
+            self.pipeline(&item.0.first, source);
+            for and_or in &item.0.additional {
+                match and_or {
+                    AndOr::And(pipeline) | AndOr::Or(pipeline) => self.pipeline(pipeline, source),
+                }
+            }
+        }
+    }
+
+    fn pipeline(&mut self, pipeline: &ast::Pipeline, source: &Source) {
+        for command in &pipeline.seq {
+            self.command(command, source);
+        }
+    }
+
+    fn command(&mut self, command: &Command, source: &Source) {
+        match command {
+            Command::Simple(simple) => self.simple(simple, source),
+            Command::Compound(compound, redirects) => {
+                self.compound(compound, source);
+                for redirect in redirects.iter().flat_map(|list| &list.0) {
+                    self.redirect(redirect, source);
+                }
+            }
+            Command::Function(function) => {
+                let FunctionBody(compound, _) = &function.body;
+                self.compound(compound, source);
+            }
+        }
+    }
+
+    fn compound(&mut self, compound: &CompoundCommand, source: &Source) {
+        match compound {
+            CompoundCommand::Arithmetic(_) => {}
+            CompoundCommand::ArithmeticForClause(clause) => self.list(&clause.body.list, source),
+            CompoundCommand::BraceGroup(group) => self.list(&group.list, source),
+            CompoundCommand::Subshell(subshell) => self.list(&subshell.list, source),
+            CompoundCommand::ForClause(clause) => {
+                for value in clause.values.iter().flatten() {
+                    self.word(value, source);
+                }
+                self.list(&clause.body.list, source);
+            }
+            CompoundCommand::CaseClause(clause) => {
+                self.word(&clause.value, source);
+                for case in &clause.cases {
+                    if let Some(list) = &case.cmd {
+                        self.list(list, source);
+                    }
+                }
+            }
+            CompoundCommand::IfClause(clause) => {
+                self.list(&clause.condition, source);
+                self.list(&clause.then, source);
+                for else_clause in clause.elses.iter().flatten() {
+                    if let Some(condition) = &else_clause.condition {
+                        self.list(condition, source);
+                    }
+                    self.list(&else_clause.body, source);
+                }
+            }
+            CompoundCommand::WhileClause(clause) | CompoundCommand::UntilClause(clause) => {
+                self.list(&clause.0, source);
+                self.list(&clause.1.list, source);
+            }
+            CompoundCommand::Coprocess(coprocess) => self.command(&coprocess.body, source),
+            CompoundCommand::ExtendedTest(test) => self.extended_test(&test.expr, source),
+        }
+    }
+
+    fn extended_test(&mut self, expr: &ExtendedTestExpr, source: &Source) {
+        match expr {
+            ExtendedTestExpr::And(left, right) | ExtendedTestExpr::Or(left, right) => {
+                self.extended_test(left, source);
+                self.extended_test(right, source);
+            }
+            ExtendedTestExpr::Not(inner) | ExtendedTestExpr::Parenthesized(inner) => {
+                self.extended_test(inner, source);
+            }
+            ExtendedTestExpr::UnaryTest(_, word) => {
+                self.word(word, source);
+            }
+            ExtendedTestExpr::BinaryTest(_, left, right) => {
+                self.word(left, source);
+                self.word(right, source);
+            }
+        }
+    }
+
+    fn simple(&mut self, simple: &SimpleCommand, source: &Source) {
+        let mut words = Vec::new();
+        for item in simple.prefix.iter().flat_map(|prefix| &prefix.0) {
+            self.item(item, source, &mut words);
+        }
+        if let Some(name) = &simple.word_or_name {
+            words.push(self.word(name, source));
+        }
+        for item in simple.suffix.iter().flat_map(|suffix| &suffix.0) {
+            self.item(item, source, &mut words);
+        }
+        self.commands.push(words);
+    }
+
+    fn item(&mut self, item: &CommandPrefixOrSuffixItem, source: &Source, words: &mut Vec<Word>) {
+        match item {
+            CommandPrefixOrSuffixItem::Word(word) => words.push(self.word(word, source)),
+            CommandPrefixOrSuffixItem::AssignmentWord(_, word) => {
+                self.word(word, source);
+            }
+            CommandPrefixOrSuffixItem::IoRedirect(redirect) => self.redirect(redirect, source),
+            CommandPrefixOrSuffixItem::ProcessSubstitution(_, subshell) => {
+                self.list(&subshell.list, source);
+            }
+        }
+    }
+
+    fn redirect(&mut self, redirect: &IoRedirect, source: &Source) {
+        match redirect {
+            IoRedirect::File(_, _, IoFileRedirectTarget::Filename(word))
+            | IoRedirect::OutputAndError(word, _)
+            | IoRedirect::HereString(_, word) => {
+                self.word(word, source);
+            }
+            IoRedirect::File(_, _, IoFileRedirectTarget::ProcessSubstitution(_, subshell)) => {
+                self.list(&subshell.list, source);
+            }
+            IoRedirect::File(
+                _,
+                _,
+                IoFileRedirectTarget::Fd(_) | IoFileRedirectTarget::Duplicate(_),
+            ) => {}
+            // ヒアドキュメントの本文の中のコマンド置換は、位置を特定できないので辿らない。
+            IoRedirect::HereDocument(_, _) => {}
+        }
+    }
+
+    /// 単語の位置を求めて、単語の中のコマンド置換を解析して辿る。
+    ///
+    /// brush-parserが返す単語の文字列は、行の継続(`\`と改行)が取り除かれている。
+    /// 書かれた通りの文字列と一致しない単語は、位置を特定できないものとして扱う。
+    fn word(&mut self, word: &ast::Word, source: &Source) -> Word {
+        let local = word
+            .loc
+            .as_ref()
+            .map(|loc| loc.start.byte_offset..loc.end.byte_offset)
+            .filter(|span| source.text.get(span.clone()) == Some(word.value.as_str()));
+        let span = source
+            .offset
+            .zip(local)
+            .map(|(offset, local)| offset + local.start..offset + local.end);
+        match word::parse(&word.value, &ParserOptions::default()) {
+            Ok(pieces) => {
+                let start = span.as_ref().map(|span| span.start);
+                self.command_substitutions(&word.value, &pieces, start);
+            }
+            Err(error) => self.fail(&error),
+        }
+        Word {
+            raw: word.value.clone(),
+            value: unquote_str(&word.value),
+            span,
+        }
+    }
+
+    /// `$(...)`とバッククォートのコマンド置換の中身を、コマンド文字列として解析して辿る。
+    ///
+    /// `word`は構成要素に分解する前の単語で、
+    /// `start`は元のコマンド文字列の中でその単語が始まる位置。
+    fn command_substitutions(
+        &mut self,
+        word: &str,
+        pieces: &[WordPieceWithSource],
+        start: Option<usize>,
+    ) {
+        for piece in pieces {
+            let (text, open, close) = match &piece.piece {
+                WordPiece::DoubleQuotedSequence(inner)
+                | WordPiece::GettextDoubleQuotedSequence(inner) => {
+                    self.command_substitutions(word, inner, start);
+                    continue;
+                }
+                WordPiece::CommandSubstitution(text) => (text, "$(", ")"),
+                WordPiece::BackquotedCommandSubstitution(text) => (text, "`", "`"),
+                _ => continue,
+            };
+            // brush-parserは、入れ子のバッククォートのエスケープを外した中身を返す。
+            // 中身が書かれた通りの文字列と一致する場合だけ、位置を引き継ぐ。
+            let written = word
+                .get(piece.start_index..piece.end_index)
+                .and_then(|written| written.strip_prefix(open))
+                .and_then(|written| written.strip_suffix(close));
+            let offset = start
+                .filter(|_| written == Some(text.as_str()))
+                .map(|start| start + piece.start_index + open.len());
+            self.source(&Source { text, offset });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 解析に成功することを確かめて単純コマンドの一覧を返す。
+    fn commands(source: &str) -> Vec<Vec<Word>> {
+        let script = Script::parse(source);
+        assert_eq!(script.parse_error, None, "{source} should be parsed");
+        script.commands
+    }
+
+    /// 各単純コマンドの単語の、引用符を外した文字列。
+    fn values(source: &str) -> Vec<Vec<String>> {
+        commands(source)
+            .into_iter()
+            .map(|words| words.into_iter().map(|word| word.value).collect())
+            .collect()
+    }
+
+    /// 位置を特定できた単語が、元のコマンド文字列の書かれた通りの文字列を指すことを確かめる。
+    fn assert_spans_point_to_raw(source: &str) {
+        for word in commands(source).iter().flatten() {
+            if let Some(span) = &word.span {
+                assert_eq!(&source[span.clone()], word.raw, "{source}");
+            }
+        }
+    }
+
+    /// `rm`という単語のうち、位置を特定できたものの位置。
+    fn rm_spans(source: &str) -> Vec<Option<Range<usize>>> {
+        commands(source)
+            .into_iter()
+            .flatten()
+            .filter(|word| word.raw == "rm")
+            .map(|word| word.span)
+            .collect()
+    }
+
+    #[test]
+    fn parses_simple_command() {
+        assert_eq!(
+            commands("rm -rf foo"),
+            [vec![
+                Word {
+                    raw: "rm".to_owned(),
+                    value: "rm".to_owned(),
+                    span: Some(0..2),
+                },
+                Word {
+                    raw: "-rf".to_owned(),
+                    value: "-rf".to_owned(),
+                    span: Some(3..6),
+                },
+                Word {
+                    raw: "foo".to_owned(),
+                    value: "foo".to_owned(),
+                    span: Some(7..10),
+                },
+            ]],
+        );
+    }
+
+    #[test]
+    fn keeps_raw_and_unquoted_word() {
+        assert_eq!(
+            commands("'rm' \"a b\""),
+            [vec![
+                Word {
+                    raw: "'rm'".to_owned(),
+                    value: "rm".to_owned(),
+                    span: Some(0..4),
+                },
+                Word {
+                    raw: "\"a b\"".to_owned(),
+                    value: "a b".to_owned(),
+                    span: Some(5..10),
+                },
+            ]],
+        );
+    }
+
+    #[test]
+    fn excludes_assignments_and_redirects_from_words() {
+        assert_eq!(values("FOO=bar rm a > out.txt 2>&1"), [["rm", "a"]]);
+    }
+
+    #[test]
+    fn flattens_command_lists_and_pipelines() {
+        assert_eq!(
+            values("a && b || c; d | e\nf & g"),
+            [["a"], ["b"], ["c"], ["d"], ["e"], ["f"], ["g"]],
+        );
+    }
+
+    #[test]
+    fn flattens_compound_commands() {
+        for source in [
+            "(rm a)",
+            "{ rm a; }",
+            "if rm a; then :; fi",
+            "if true; then rm a; fi",
+            "if false; then :; elif rm a; then :; fi",
+            "if false; then :; else rm a; fi",
+            "while rm a; do :; done",
+            "until false; do rm a; done",
+            "for f in x; do rm a; done",
+            "for ((i = 0; i < 1; i++)); do rm a; done",
+            "case x in x) rm a ;; esac",
+            "f() { rm a; }",
+            "coproc rm a",
+            "time rm a",
+            "! rm a",
+            "diff <(rm a) b",
+            "cat < <(rm a)",
+        ] {
+            let found = values(source);
+            assert!(
+                found.contains(&vec!["rm".to_owned(), "a".to_owned()]),
+                "{source} should contain the nested command: {found:?}",
+            );
+            assert_spans_point_to_raw(source);
+        }
+    }
+
+    #[test]
+    fn locates_word_in_command_substitution() {
+        for source in [
+            "echo $(rm a)",
+            "echo \"x $(rm a) y\"",
+            "echo `rm a`",
+            "echo \"outer $(echo \"inner $(rm a)\")\"",
+            "x=$(rm a)",
+            "echo x > \"$(rm a)\"",
+            "cat <<< \"$(rm a)\"",
+            "for f in $(rm a); do :; done",
+            "case $(rm a) in x) : ;; esac",
+            "[[ -n $(rm a) ]]",
+            "echo 日本語$(rm a)",
+        ] {
+            let spans = rm_spans(source);
+            assert_eq!(spans.len(), 1, "{source}");
+            let span = spans[0].clone().expect("span should be located");
+            assert_eq!(&source[span], "rm", "{source}");
+            assert_spans_point_to_raw(source);
+        }
+    }
+
+    #[test]
+    fn locates_word_after_multibyte_characters() {
+        let source = "rm 日本語.txt && rm b";
+        assert_eq!(rm_spans(source), [Some(0..2), Some(20..22)]);
+    }
+
+    #[test]
+    fn loses_span_in_nested_backquotes() {
+        // 入れ子のバッククォートはエスケープが外れた形で返るので、位置を特定できない。
+        assert_eq!(rm_spans("echo `echo \\`rm a\\``"), [None]);
+    }
+
+    #[test]
+    fn loses_span_of_word_with_line_continuation() {
+        // 行の継続を含む単語は、書かれた通りの文字列と一致しない。
+        let found = commands("rm a\\\nb");
+        assert_eq!(found[0][1].value, "ab");
+        assert_eq!(found[0][1].span, None);
+        // 行の継続が単語の間にあるだけなら、位置は特定できる。
+        assert_spans_point_to_raw("rm a \\\n  b");
+        assert_eq!(values("rm a \\\n  b"), [["rm", "a", "b"]]);
+    }
+
+    #[test]
+    fn skips_quoted_text_and_heredoc_body() {
+        assert_eq!(
+            values("echo \"rm a; rm b\" 'rm c'"),
+            [["echo", "rm a; rm b", "rm c"]]
+        );
+        assert_eq!(values("cat <<'EOF'\nrm a\nEOF"), [["cat"]]);
+        assert_eq!(values("cat <<EOF\n$(rm a)\nEOF"), [["cat"]]);
+    }
+
+    #[test]
+    fn ignores_comment() {
+        assert_eq!(values("ls # rm a"), [["ls"]]);
+    }
+
+    #[test]
+    fn parses_empty() {
+        assert_eq!(values(""), Vec::<Vec<String>>::new());
+    }
+
+    #[test]
+    fn reports_syntax_error() {
+        for source in [
+            "rm \"unterminated",
+            "rm $(unterminated",
+            "if rm a; then",
+            // zshは受け付けるが、bashの文法では`{`の後ろに空白が要る。
+            "{rm a;}",
+            "for f (*.txt) rm $f",
+        ] {
+            let script = Script::parse(source);
+            assert!(
+                script.parse_error.is_some(),
+                "{source} should not be parsed"
+            );
+        }
+    }
+
+    #[test]
+    fn keeps_outer_command_when_command_substitution_is_unparsable() {
+        let script = Script::parse("rm \"$(if true; then)\"");
+        assert!(script.parse_error.is_some());
+        assert_eq!(script.commands.len(), 1);
+        assert_eq!(script.commands[0][0].span, Some(0..2));
+    }
+}

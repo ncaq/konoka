@@ -5,9 +5,9 @@ edition = "2024"
 publish = false
 
 [dependencies]
+brush-parser = "0.5.0"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
-winnow = "1.0.2"
 
 [profile.release]
 lto = true
