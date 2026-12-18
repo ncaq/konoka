@@ -34,28 +34,28 @@ impl Tool {
 /// `command`は理由文に載せるコマンド名で、
 /// モデルが実行しようとしたコマンドの写しに限る。
 /// 誤検知の時に何に当たったのかを分かるようにするため。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Denial<'s> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Denial {
     /// sedやawkの使用。
     SedOrAwk {
         /// in-place編集やリダイレクトでファイルへ書き込む。
         writes_file: bool,
     },
     /// `perl -i`のようなin-place編集。
-    InPlaceEdit { command: &'s str },
+    InPlaceEdit { command: String },
     /// grepなどの出力のファイルへの書き込み。
-    FilterOutputToFile { command: &'s str },
+    FilterOutputToFile { command: String },
     /// catとヒアドキュメントによるファイルの作成。
     HeredocFile,
     /// スクリプト処理系のワンライナーによるファイルへの書き込み。
-    WriteOneLiner { command: &'s str },
+    WriteOneLiner { command: String },
     /// スクリプトの本文を引数で渡すインラインスクリプト。
-    InlineScript { command: &'s str, flag: &'s str },
+    InlineScript { command: String, flag: &'static str },
     /// スクリプトの本文を標準入力で渡すインラインスクリプト。
-    StdinScript { command: &'s str },
+    StdinScript { command: String },
 }
 
-impl Denial<'_> {
+impl Denial {
     /// 禁止文。
     ///
     /// 代わりに使う手段として言語や処理系の名前を挙げない。

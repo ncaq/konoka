@@ -26,8 +26,23 @@ struct HookSpecificOutput {
     permission_decision_reason: String,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WarningOutput {
+    system_message: String,
+}
+
 pub fn decode_hook_input(input: &str) -> serde_json::Result<HookInput> {
     serde_json::from_str(input)
+}
+
+/// 警告文からユーザへの警告用のフック出力を組み立てる。
+///
+/// 許可も拒否も決めないので、ツールの呼び出しは通常の承認フローへ進む。
+pub fn mk_warning_output(message: &str) -> WarningOutput {
+    WarningOutput {
+        system_message: message.to_owned(),
+    }
 }
 
 /// 拒否理由から拒否用のフック出力を組み立てる。
@@ -91,5 +106,13 @@ mod tests {
         assert_eq!(specific["permissionDecision"], "deny");
         // 拒否理由は前置きなどを足さずにそのまま載せる。
         assert_eq!(specific["permissionDecisionReason"], "reason");
+    }
+
+    #[test]
+    fn warning_output_contains_only_system_message() {
+        let output = mk_warning_output("message");
+        let value = serde_json::to_value(&output).expect("should serialize");
+        // 許可や拒否の判断を含めると通常の承認フローを飛ばしてしまう。
+        assert_eq!(value, serde_json::json!({ "systemMessage": "message" }));
     }
 }
