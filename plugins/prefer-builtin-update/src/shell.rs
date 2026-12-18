@@ -81,31 +81,41 @@ fn local_words(words: &[String]) -> usize {
     boundary.map_or(words.len(), |boundary| boundary + 1)
 }
 
-/// シェルへの引数から、`-c`に渡されたコマンド文字列の位置を探す。
+/// シェルの長いオプションのうち、値を次の引数に取るもの。
+const SHELL_LONG_VALUE_OPTIONS: [&str; 2] = ["--rcfile", "--init-file"];
+
+/// シェルへの引数から、`-c`で渡されたコマンド文字列の位置を探す。
 ///
 /// `args`はシェルの名前より後ろの引数。
 /// `-c`は`-lc`のように他の短いオプションと結合して書ける。
 ///
-/// シェルは、オプションでない最初の引数をスクリプトファイルとして扱う。
-/// それより後ろはスクリプトへの引数なので、そこで探すのをやめる。
-/// `-o pipefail`のようにオプションの名前を次の引数に取るオプションは、次の引数を読み飛ばす。
+/// シェルはオプションを全て読んでから、オプションでない最初の引数を見る。
+/// `-c`があればそれがコマンド文字列で、無ければスクリプトファイルになる。
+/// `bash -c -e '...'`のように、`-c`の直後の引数がコマンド文字列とは限らない。
+/// それより後ろはコマンド文字列やスクリプトへの引数なので見ない。
+///
+/// `-o pipefail`のようにオプションの名前を次の引数に取るオプションと、
+/// `--rcfile`のように値を次の引数に取る長いオプションは、次の引数を読み飛ばす。
 fn shell_command_string(args: &[String]) -> Option<usize> {
+    let mut has_command_flag = false;
     let mut index = 0;
-    loop {
-        let arg = args.get(index)?;
-        if arg == "--" || !arg.starts_with(['-', '+']) {
-            return None;
+    while let Some(arg) = args.get(index) {
+        if arg == "--" {
+            index += 1;
+            break;
         }
-        let is_short = !arg.starts_with("--");
-        if is_short && arg.starts_with('-') && arg.contains('c') {
-            return (index + 1 < args.len()).then_some(index + 1);
+        if !arg.starts_with(['-', '+']) {
+            break;
         }
-        index += if is_short && arg.ends_with(['o', 'O']) {
-            2
+        let takes_value = if arg.starts_with("--") {
+            SHELL_LONG_VALUE_OPTIONS.contains(&arg.as_str())
         } else {
-            1
+            has_command_flag |= arg.starts_with('-') && arg.contains('c');
+            arg.ends_with(['o', 'O'])
         };
+        index += if takes_value { 2 } else { 1 };
     }
+    (has_command_flag && index < args.len()).then_some(index)
 }
 
 fn parse_program(source: &str) -> Result<Program, ParseError> {
