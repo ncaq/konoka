@@ -795,6 +795,45 @@ mod tests {
     }
 
     #[test]
+    fn loses_span_in_assignment_subscript_with_single_quote() {
+        // 通常の配列への代入の添字も算術式として評価されるので、
+        // `'`に囲まれたコマンド置換が実行される。
+        // `${x[...]}`の添字と同じく、`'`を含む添字の中は位置を特定できないものとして扱う。
+        for source in [
+            "x['$(rm a)']=1",
+            "x['$(rm a)']=1 cmd",
+            "x['$(rm a)']+=1",
+            "declare x['$(rm a)']=1",
+            "readonly x['$(rm a)']=1",
+            "local -a x['$(rm a)']=1",
+            "export x['$(rm a)']=1",
+            "x+=(['$(rm a)']=1)",
+            "x=([k]=v ['$(rm a)']=2 plain)",
+        ] {
+            assert_eq!(rm_spans(source), [None], "{source}");
+        }
+    }
+
+    #[test]
+    fn locates_word_in_assignment_without_single_quoted_subscript() {
+        // `'`に囲まれていないコマンド置換は、添字の中でも値の中でも位置を特定できる。
+        for source in [
+            "x[$(rm a)]=1",
+            "x[\"$(rm a)\"]=1",
+            "declare x[$(rm a)]=1",
+            "x=([$(rm a)]=1)",
+            "x=($(rm a) 'b')",
+            "x['k']=$(rm a)",
+            "x=(['k']=$(rm a))",
+        ] {
+            let spans = rm_spans(source);
+            assert_eq!(spans.len(), 1, "{source}");
+            let span = spans[0].clone().expect("span should be located");
+            assert_eq!(&source[span], "rm", "{source}");
+        }
+    }
+
+    #[test]
     fn ignores_parameter_expansion_without_command_substitution() {
         for source in [
             "echo $x $1 $# $? $@ ${x} ${#x} ${x[@]} ${!x} ${x:-rm} ${x%.*} ${x##*/}",

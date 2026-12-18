@@ -991,6 +991,31 @@ mod tests {
     }
 
     #[test]
+    fn skips_rm_in_assignment_subscript_with_single_quote() {
+        // 代入の添字の中の`'$(rm a)'`も、通常の配列なら実行される。
+        // 他の`rm`だけを書き換えることはしない。
+        for command in [
+            "x['$(rm a)']=1; rm b",
+            "rm b; declare x['$(rm a)']=1",
+            "rm b; readonly x['$(rm a)']=1",
+            "rm b; local -a x['$(rm a)']=1",
+            "rm b; x+=(['$(rm a)']=1)",
+        ] {
+            assert!(rewrite(command).is_none(), "{command}");
+        }
+        // `'`に囲まれていなければ、どちらの配列でも実行されるので書き換える。
+        assert_eq!(
+            rewrite("x[$(rm a)]=1; rm b").as_deref(),
+            Some("x[$(trash a)]=1; trash b"),
+        );
+        // 添字の無い代入は、今まで通り他の`rm`の書き換えを妨げない。
+        assert_eq!(
+            rewrite("x='rm a'; y=(1 2); rm b").as_deref(),
+            Some("x='rm a'; y=(1 2); trash b"),
+        );
+    }
+
+    #[test]
     fn rewrites_rm_in_subscript_and_substring() {
         assert_eq!(
             rewrite("rm b; echo \"${x[$(rm a)]#y}\"").as_deref(),
