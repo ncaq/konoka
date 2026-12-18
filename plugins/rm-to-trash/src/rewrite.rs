@@ -319,7 +319,8 @@ pub fn rewrite(command: &str, script: &Script) -> Option<String> {
         return None;
     }
     // 書き換える`rm`が始まる位置。
-    // 同じ`rm`に2回行き着いても1つに数えて、位置の順に並べる。
+    // 今の`rm_invocations`は同じ`rm`を2回は返さないが、
+    // 返されても同じ位置を2回置き換えないように、集合に集める。
     let mut starts = BTreeSet::new();
     for words in &script.commands {
         for invocation in rm_invocations(words) {
@@ -328,23 +329,26 @@ pub fn rewrite(command: &str, script: &Script) -> Option<String> {
                 return None;
             }
             // 入れ子のバッククォートの中のように、位置を特定できない`rm`は書き換えられない。
-            let span = rm.span.clone()?;
-            if command.get(span.clone()) != Some("rm") {
-                return None;
-            }
-            starts.insert(span.start);
+            starts.insert(rm.span.as_ref()?.start);
         }
     }
     if starts.is_empty() {
         return None;
     }
+    replace_rm(command, &starts)
+}
 
-    // 後ろの`rm`から順に置き換えるので、まだ置き換えていない前の`rm`の位置はずれない。
+/// `starts`の位置から始まる`rm`を、全て`trash`に置き換える。
+///
+/// 位置の正しさを前提にしない。
+/// `rm`ではない位置が1つでもあれば、パニックせずに`None`を返す。
+/// 範囲の外や、文字の途中を指す位置も同じ。
+fn replace_rm(command: &str, starts: &BTreeSet<usize>) -> Option<String> {
     let mut rewritten = command.to_owned();
-    for start in starts.into_iter().rev() {
+    // 後ろの`rm`から順に置き換えるので、まだ置き換えていない前の`rm`の位置はずれない。
+    for &start in starts.iter().rev() {
         let span = start..start.checked_add("rm".len())?;
         // 置き換える直前に`rm`であることを確かめた範囲にしか書き込まない。
-        // 位置がおかしければ、パニックせずに書き換えを諦める。
         if rewritten.get(span.clone()) != Some("rm") {
             return None;
         }
