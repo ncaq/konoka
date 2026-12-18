@@ -809,6 +809,28 @@ mod tests {
     }
 
     #[test]
+    fn detects_command_after_argument_named_like_other_environment() {
+        // パスやオプションの値として書かれた`ssh`や`exec`は、別の環境への入り口ではない。
+        for command in [
+            "find /etc/ssh -name '*.conf' -exec sed -i s/a/b/ {} +",
+            "find . -name ssh -exec sed -n 1p {} +",
+            "sudo -u ssh sed -i s/a/b/ f",
+            "ls ssh | xargs sed -n 1p",
+            "cp a.txt ssh && sed -n 1p ssh",
+            "find /var/lib/docker -name exec -exec sed -n 1p {} +",
+        ] {
+            assert!(detect(command).is_some(), "{command} should be detected");
+        }
+        // 引数の`ssh`より後ろに書かれたin-place編集のフラグも見る。
+        assert_eq!(
+            detect("perl -e 1 ssh -pi a.txt"),
+            Some(Denial::InPlaceEdit {
+                command: "perl".to_owned()
+            }),
+        );
+    }
+
+    #[test]
     fn detects_rejected_command_on_new_line() {
         assert!(detect("ls\nsed -n 1p a.txt").is_some());
     }
