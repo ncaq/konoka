@@ -3,7 +3,7 @@
 //! brush-parserでbashの文法として解析した構文木を、
 //! 検出ロジックが使うパイプラインと単語の並びへ平坦化する。
 
-use crate::command::basename;
+use crate::command::{basename, local_words};
 use brush_parser::ast::{
     AndOr, Command, CommandPrefixOrSuffixItem, CompoundCommand, CompoundList, ExtendedTestExpr,
     FunctionBody, IoFileRedirectKind, IoFileRedirectTarget, IoRedirect, Program, SimpleCommand,
@@ -51,31 +51,6 @@ const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "ksh"];
 
 /// シェル以外で、引数をシェルのコマンド文字列として実行するコマンド。
 const COMMAND_STRING_RUNNERS: [&str; 4] = ["eval", "nix-shell", "watch", "hyperfine"];
-
-/// `exec`サブコマンドで、コンテナの中でコマンドを実行するコマンド。
-const CONTAINER_CLIENTS: [&str; 3] = ["docker", "podman", "kubectl"];
-
-/// 単純コマンドの単語のうち、手元の環境で意味を持つ単語の数を返す。
-///
-/// `ssh`より後ろと、`docker exec`などの`exec`より後ろは、
-/// リモートやコンテナの中で実行されるコマンドになる。
-/// そこにあるファイルは組み込みのツールで扱えず、
-/// 拒否しても代わりの手段を案内できないので、検査の対象から外す。
-///
-/// `timeout 60 ssh host ...`や`docker compose exec ...`も拾うため、
-/// コマンド名の位置にあるかは問わない。
-fn local_words(words: &[String]) -> usize {
-    let ssh = words.iter().position(|word| basename(word) == "ssh");
-    let exec = words
-        .iter()
-        .position(|word| CONTAINER_CLIENTS.contains(&basename(word)))
-        .and_then(|client| {
-            let offset = words[client + 1..].iter().position(|word| word == "exec")?;
-            Some(client + 1 + offset)
-        });
-    let boundary = ssh.into_iter().chain(exec).min();
-    boundary.map_or(words.len(), |boundary| boundary + 1)
-}
 
 /// シェルの長いオプションのうち、値を次の引数に取るもの。
 const SHELL_LONG_VALUE_OPTIONS: [&str; 2] = ["--rcfile", "--init-file"];

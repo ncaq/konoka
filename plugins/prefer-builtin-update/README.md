@@ -233,11 +233,18 @@ in-place編集のフラグも、
 
 - `ssh`
 - `docker`、`podman`、`kubectl`の`exec`サブコマンド
+- `gh`の`ssh`サブコマンド(`gh codespace ssh`)
 
 `ssh host 'sed -i s/a/b/ f'`も、引用符を付けない`ssh host sed -i s/a/b/ f`も、
 `docker exec app python3 -c '...'`も素通しします。
-`timeout 60 ssh host ...`や`docker compose exec web ...`も拾うために、
-これらの名前がコマンド名の位置にあるかは見ません。
+対象にするのは、`ssh`や`docker`が実行されるコマンドの名前である場合だけです。
+`timeout 60 ssh host ...`や`sudo docker exec app ...`のような別のコマンド越しの実行は、
+後述するコマンド名の位置の判定で辿ります。
+`find /etc/ssh -name '*.conf' -exec sed -i ...`のパスや、
+`find . -name ssh -exec sed ...`のオプションの値のような、
+引数として書かれた同じ名前は対象にしません。
+サブコマンドは、`docker compose exec web ...`や`kubectl -n ns exec pod ...`のように、
+コマンドの名前の直後に無くても対象にします。
 手元のシェルが処理する部分は引き続き検査します。
 `ssh host "echo $(sed -n 1p a.txt)"`の二重引用符の中のコマンド置換や、
 `ssh host cat a.txt | grep -v x > b.txt`の手元側のパイプとリダイレクトが該当します。

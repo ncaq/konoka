@@ -129,6 +129,44 @@ pub(crate) fn command_positions(words: &[String]) -> Vec<usize> {
     positions
 }
 
+/// サブコマンドで別の環境に入ってコマンドを実行するコマンドと、そのサブコマンド。
+const REMOTE_SUBCOMMANDS: [(&str, &str); 4] = [
+    ("docker", "exec"),
+    ("podman", "exec"),
+    ("kubectl", "exec"),
+    ("gh", "ssh"),
+];
+
+/// 単純コマンドの単語のうち、手元の環境で意味を持つ単語の数を返す。
+///
+/// `ssh`より後ろと、`docker exec`などのサブコマンドより後ろは、
+/// リモートやコンテナの中で実行されるコマンドになる。
+/// そこにあるファイルは組み込みのツールで扱えず、
+/// 拒否しても代わりの手段を案内できないので、検査の対象から外す。
+///
+/// 境界にするのは、実行されるコマンドの名前が`ssh`や`docker`である場合だけ。
+/// `find /etc/ssh -exec sed ...`のパスや`find -name ssh`のオプションの値のような、
+/// 引数として書かれた同じ名前を境界と取り違えないようにするため。
+///
+/// サブコマンドは、`docker compose exec`や`kubectl -n ns exec`のように、
+/// コマンドの名前の直後にあるとは限らないので、後ろの単語から探す。
+pub(crate) fn local_words(words: &[String]) -> usize {
+    let boundary = command_positions(words).into_iter().find_map(|position| {
+        let name = basename(&words[position]);
+        if name == "ssh" {
+            return Some(position);
+        }
+        let (_, subcommand) = REMOTE_SUBCOMMANDS
+            .iter()
+            .find(|(command, _)| *command == name)?;
+        let offset = words[position + 1..]
+            .iter()
+            .position(|word| word == subcommand)?;
+        Some(position + 1 + offset)
+    });
+    boundary.map_or(words.len(), |boundary| boundary + 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,5 +284,81 @@ mod tests {
     #[test]
     fn returns_nothing_for_empty_words() {
         assert_eq!(command_positions(&[]), Vec::<usize>::new());
+    }
+
+    /// 手元の環境で意味を持つ単語の並び。
+    fn local(command: &str) -> String {
+        let words = words(command);
+        words[..local_words(&words)].join(" ")
+    }
+
+    #[test]
+    fn cuts_words_after_ssh() {
+        assert_eq!(local("ssh host sed -n 1p a"), "ssh");
+        assert_eq!(local("ssh -p 22 host sed -n 1p a"), "ssh");
+        assert_eq!(local("/usr/bin/ssh host sed -n 1p a"), "/usr/bin/ssh");
+    }
+
+    #[test]
+    fn cuts_words_after_ssh_behind_wrapper() {
+        assert_eq!(local("timeout 60 ssh host sed -n 1p a"), "timeout 60 ssh");
+        assert_eq!(
+            local("sudo -u root ssh host sed -n 1p a"),
+            "sudo -u root ssh"
+        );
+        assert_eq!(
+            local("find . -exec ssh host sed -n 1p {} ;"),
+            "find . -exec ssh",
+        );
+    }
+
+    #[test]
+    fn cuts_words_after_remote_subcommand() {
+        assert_eq!(local("docker exec app sed -n 1p a"), "docker exec");
+        assert_eq!(
+            local("docker compose exec web sed -n 1p a"),
+            "docker compose exec",
+        );
+        assert_eq!(local("podman exec -it app sed -n 1p a"), "podman exec");
+        assert_eq!(
+            local("kubectl -n ns exec pod -- sed -n 1p a"),
+            "kubectl -n ns exec",
+        );
+        assert_eq!(
+            local("gh codespace ssh -c name -- sed -n 1p a"),
+            "gh codespace ssh",
+        );
+        assert_eq!(
+            local("sudo docker exec app sed -n 1p a"),
+            "sudo docker exec"
+        );
+    }
+
+    #[test]
+    fn keeps_words_without_remote_subcommand() {
+        for command in [
+            "docker build -t app .",
+            "docker run --rm app sed -n 1p a",
+            "gh pr view 1",
+            "exec sed -n 1p a",
+        ] {
+            assert_eq!(local(command), command);
+        }
+    }
+
+    #[test]
+    fn keeps_words_after_argument_named_like_remote_command() {
+        // 引数として書かれた`ssh`や`docker`は、実行されるコマンドではない。
+        for command in [
+            "find /etc/ssh -name *.conf -exec sed -i s/a/b/ {} +",
+            "find . -name ssh -exec sed -n 1p {} +",
+            "sudo -u ssh sed -i s/a/b/ f",
+            "grep -rn ssh src/",
+            "ls /usr/bin/ssh a.txt",
+            "find /var/lib/docker -name exec -exec sed -n 1p {} +",
+            "which docker exec",
+        ] {
+            assert_eq!(local(command), command);
+        }
     }
 }
