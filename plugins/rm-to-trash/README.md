@@ -64,12 +64,16 @@ trash-cliが受理しないフラグ(`-I`, `--one-file-system`, `--no-preserve-r
   パラメータ展開や算術式の中に入れ子になったコマンド置換も辿ります。
 - `sudo`、`doas`、`env`、`xargs`、`timeout`、`nice`、`nohup`越しに実行される`rm`。
   `sudo -u root rm foo`の`root`や`timeout 5 rm foo`の`5`は、実行されるコマンドと取り違えません。
+  `sudo -Hu root rm foo`のように短いオプションを結合して書いても同じです。
 - `find`の`-exec`などと、`fd`の`-x`などの後ろに書かれた`rm`。
 
 以下の`rm`は書き換えません。
 
 - `git rm`や`docker rm`や`npm rm`のような、別のコマンドのサブコマンドや引数としての`rm`。
   `git rm foo && rm bar`は、後ろの`rm`だけを書き換えます。
+- `sudo -e rm`や`sudo -l rm`や`doas -C doas.conf rm`のような、
+  後ろの引数をコマンドとして実行しないオプションを付けた場合の`rm`。
+  ファイルの編集や権限の確認の対象で、実行されるコマンドではないためです。
 - `echo "rm a"`や`grep 'rm -rf'`のような、引用符の中の`rm`。
 - ヒアドキュメントの本文に文字列として書かれた`rm`。
 - `bash -c 'rm a'`や`ssh host 'rm a'`のような、別のシェルへ渡すコマンド文字列の中の`rm`。

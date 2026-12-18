@@ -53,6 +53,11 @@ struct Wrapper {
     name: &'static str,
     /// 値を次の単語に取るオプション。
     value_options: &'static [&'static str],
+    /// 付けると、後ろの引数をコマンドとして実行しなくなるオプション。
+    ///
+    /// `sudo -e rm`は`rm`というファイルを編集し、`sudo -l rm`は`rm`を実行できるかを表示する。
+    /// `doas -C`は設定を検査するだけで、後ろに書いたコマンドは照合に使う。
+    no_command_options: &'static [&'static str],
     /// 実行するコマンドより前に取る、オプション以外の引数の数。
     operands: usize,
 }
@@ -66,26 +71,92 @@ const WRAPPERS: [Wrapper; 7] = [
             "-C", "--close-from", "-D", "--chdir", "-R", "--chroot",
             "-T", "--command-timeout", "-r", "--role", "-t", "--type", "-U", "--other-user",
         ],
+        no_command_options: &["-e", "--edit", "-l", "--list"],
         operands: 0,
     },
-    Wrapper { name: "doas", value_options: &["-u", "-C"], operands: 0 },
-    Wrapper { name: "env", value_options: &["-u", "--unset", "-C", "--chdir"], operands: 0 },
+    Wrapper {
+        name: "doas",
+        value_options: &["-u"],
+        no_command_options: &["-C"],
+        operands: 0,
+    },
+    Wrapper {
+        name: "env",
+        value_options: &["-u", "--unset", "-C", "--chdir"],
+        no_command_options: &[],
+        operands: 0,
+    },
     Wrapper {
         name: "xargs",
         value_options: &[
             "-I", "-n", "--max-args", "-P", "--max-procs", "-L", "--max-lines",
             "-s", "--max-chars", "-d", "--delimiter", "-a", "--arg-file", "-E",
         ],
+        no_command_options: &[],
         operands: 0,
     },
     Wrapper {
         name: "timeout",
         value_options: &["-s", "--signal", "-k", "--kill-after"],
+        no_command_options: &[],
         operands: 1,
     },
-    Wrapper { name: "nice", value_options: &["-n", "--adjustment"], operands: 0 },
-    Wrapper { name: "nohup", value_options: &[], operands: 0 },
+    Wrapper {
+        name: "nice",
+        value_options: &["-n", "--adjustment"],
+        no_command_options: &[],
+        operands: 0,
+    },
+    Wrapper { name: "nohup", value_options: &[], no_command_options: &[], operands: 0 },
 ];
+
+/// ラッパーへのオプションが、実行されるコマンドの位置に与える影響。
+enum WrapperOption {
+    /// 値を取らないか、値を同じ単語の中に持つ。
+    Flag,
+    /// 次の単語を値として取る。
+    TakesNextWord,
+    /// 後ろの引数をコマンドとして実行しなくなる。
+    RunsNoCommand,
+}
+
+/// `-`で始まる単語を、ラッパーへのオプションとして読む。
+///
+/// 短いオプションは`-Hu`のように結合して書けるので、文字を前から順に見る。
+/// 値を取るオプションの文字より後ろは、`-uroot`のようにその値なので、オプションとして読まない。
+/// 値を取るオプションの文字が最後にあれば、値は次の単語にある。
+fn wrapper_option(wrapper: &Wrapper, option: &str) -> WrapperOption {
+    if option.starts_with("--") {
+        return if wrapper.no_command_options.contains(&option) {
+            WrapperOption::RunsNoCommand
+        } else if wrapper.value_options.contains(&option) {
+            WrapperOption::TakesNextWord
+        } else {
+            WrapperOption::Flag
+        };
+    }
+    let is_short = |options: &[&str], c: char| {
+        options.iter().any(|option| {
+            option
+                .strip_prefix('-')
+                .is_some_and(|name| name.chars().eq([c]))
+        })
+    };
+    let cluster = option.strip_prefix('-').unwrap_or(option);
+    for (index, c) in cluster.char_indices() {
+        if is_short(wrapper.no_command_options, c) {
+            return WrapperOption::RunsNoCommand;
+        }
+        if is_short(wrapper.value_options, c) {
+            return if index + c.len_utf8() == cluster.len() {
+                WrapperOption::TakesNextWord
+            } else {
+                WrapperOption::Flag
+            };
+        }
+    }
+    WrapperOption::Flag
+}
 
 /// 後ろに実行するコマンドを取るオプションと、それを持つコマンド。
 const EXEC_OPTIONS: [(&str, &[&str]); 2] = [
@@ -109,7 +180,8 @@ fn is_assignment(word: &str) -> bool {
 ///
 /// `sudo docker rm foo`の`docker`のように、
 /// 実行されるコマンドが別にある場合は、その引数の`rm`を取り違えない。
-/// 実行されるコマンドが書かれていなければ`None`を返す。
+/// 実行されるコマンドが書かれていない場合と、
+/// `sudo -e`のようにコマンドを実行しないオプションが付いている場合は、`None`を返す。
 fn executed_command(words: &[Word], start: usize) -> Option<usize> {
     let mut index = start;
     loop {
@@ -125,9 +197,13 @@ fn executed_command(words: &[Word], start: usize) -> Option<usize> {
                 // オプション終端。残りのオプション以外の引数の後ろが実行するコマンド。
                 index += 1 + operands;
                 break;
-            } else if wrapper.value_options.contains(&word) {
-                index += 2;
-            } else if word.starts_with('-') || is_assignment(word) {
+            } else if word.starts_with('-') {
+                index += match wrapper_option(wrapper, word) {
+                    WrapperOption::Flag => 1,
+                    WrapperOption::TakesNextWord => 2,
+                    WrapperOption::RunsNoCommand => return None,
+                };
+            } else if is_assignment(word) {
                 index += 1;
             } else if operands > 0 {
                 operands -= 1;
@@ -659,6 +735,11 @@ mod tests {
                 let command = format!("{} {option} value {operands}rm foo", wrapper.name);
                 let expected = format!("{} {option} value {operands}trash foo", wrapper.name);
                 assert_eq!(rewrite(&command), Some(expected), "{command}");
+            }
+            // コマンドを実行しないオプションが付いていれば、後ろの`rm`は実行されない。
+            for option in wrapper.no_command_options {
+                let command = format!("{} {option} {operands}rm foo", wrapper.name);
+                assert_eq!(rewrite(&command), None, "{command}");
             }
         }
     }
