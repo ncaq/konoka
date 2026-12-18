@@ -17,7 +17,12 @@ impl Tool {
     /// ツールの案内文。
     fn guidance(self) -> &'static str {
         match self {
-            Tool::Read => "Use the Read tool to view files. Read the whole file unless it is huge.",
+            // パイプで出力を加工するだけの場合は読むファイルが無いので、
+            // コマンドの出力も加工せずに全体を読むことを書く。
+            Tool::Read => concat!(
+                "Use the Read tool to view files. ",
+                "Read the whole file or command output unless it is huge.",
+            ),
             Tool::Edit => "Use the Edit tool to modify files.",
             Tool::Write => "Use the Write tool to create or fully rewrite files.",
         }

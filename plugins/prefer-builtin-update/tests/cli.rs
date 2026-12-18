@@ -60,7 +60,8 @@ fn denies_sed_without_file_output() {
         deny_reason(r#"{"tool_input": {"command": "sed -n 1,5p a.txt"}}"#),
         concat!(
             "Do not use sed or awk for any purpose. ",
-            "Use the Read tool to view files. Read the whole file unless it is huge.",
+            "Use the Read tool to view files. ",
+            "Read the whole file or command output unless it is huge.",
         ),
     );
 }
@@ -82,7 +83,8 @@ fn denies_awk_without_file_output() {
         deny_reason(r#"{"tool_input": {"command": "awk '{print $1}' a.txt"}}"#),
         concat!(
             "Do not use sed or awk for any purpose. ",
-            "Use the Read tool to view files. Read the whole file unless it is huge.",
+            "Use the Read tool to view files. ",
+            "Read the whole file or command output unless it is huge.",
         ),
     );
 }
