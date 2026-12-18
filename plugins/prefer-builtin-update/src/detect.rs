@@ -574,36 +574,93 @@ mod tests {
 
     #[test]
     fn detects_sed_inplace() {
-        assert!(detect("sed -i 's/foo/bar/' src/main.rs").is_some());
+        // sedはコマンドごと拒否するので、
+        // in-place編集はsedによるファイルへの書き込みとして検出する。
+        assert_eq!(
+            detect("sed -i 's/foo/bar/' src/main.rs"),
+            Some(Denial::SedOrAwk { writes_file: true }),
+        );
     }
 
     #[test]
     fn detects_sed_inplace_with_backup_suffix() {
-        assert!(detect("sed -i.bak 's/foo/bar/' src/main.rs").is_some());
+        assert_eq!(
+            detect("sed -i.bak 's/foo/bar/' src/main.rs"),
+            Some(Denial::SedOrAwk { writes_file: true }),
+        );
     }
 
     #[test]
     fn detects_sed_inplace_combined_flags() {
-        assert!(detect("sed -ri 's/foo(x)/bar\\1/' src/main.rs").is_some());
+        assert_eq!(
+            detect("sed -ri 's/foo(x)/bar\\1/' src/main.rs"),
+            Some(Denial::SedOrAwk { writes_file: true }),
+        );
     }
 
     #[test]
     fn detects_sed_inplace_long_flag() {
-        assert!(detect("sed --in-place 's/foo/bar/' src/main.rs").is_some());
+        assert_eq!(
+            detect("sed --in-place 's/foo/bar/' src/main.rs"),
+            Some(Denial::SedOrAwk { writes_file: true }),
+        );
     }
 
     #[test]
     fn detects_sed_inplace_long_flag_with_suffix() {
-        assert!(detect("sed --in-place=.bak 's/foo/bar/' src/main.rs").is_some());
+        assert_eq!(
+            detect("sed --in-place=.bak 's/foo/bar/' src/main.rs"),
+            Some(Denial::SedOrAwk { writes_file: true }),
+        );
+    }
+
+    #[test]
+    fn detects_sed_inplace_in_compound_command() {
+        assert_eq!(
+            detect("cd src && sed -i 's/foo/bar/' main.rs"),
+            Some(Denial::SedOrAwk { writes_file: true }),
+        );
+    }
+
+    #[test]
+    fn detects_sed_inplace_with_path_prefix() {
+        assert_eq!(
+            detect("/usr/bin/sed -i 's/foo/bar/' main.rs"),
+            Some(Denial::SedOrAwk { writes_file: true }),
+        );
+    }
+
+    #[test]
+    fn detects_sed_inplace_after_option_value() {
+        // `sudo -u root sed`のsedはコマンド名の位置と判定できないが、
+        // in-place編集のフラグがあれば検出する。
+        assert_eq!(
+            detect("sudo -u root sed -i 's/foo/bar/' main.rs"),
+            Some(Denial::SedOrAwk { writes_file: true }),
+        );
+    }
+
+    #[test]
+    fn detects_inplace_of_rejected_command_variant() {
+        // sedとawkの別名のin-place編集もファイルへの書き込みとして検出する。
+        for command in [
+            "gsed -i 's/foo/bar/' main.rs",
+            "gawk -i inplace '{ print }' main.rs",
+        ] {
+            assert_eq!(
+                detect(command),
+                Some(Denial::SedOrAwk { writes_file: true }),
+                "{command} should be detected as writing files",
+            );
+        }
     }
 
     #[test]
     fn detects_perl_inplace() {
-        // 理由文はユーザとモデルに提示されるため、
-        // コマンド名の取り違えが起きないことを完全比較で固定する。
+        // 理由文に載るコマンド名の取り違えが起きないことを完全比較で固定する。
         assert_eq!(
-            detect("perl -i -pe 's/foo/bar/' README.md").as_deref(),
-            Some("`perl -i` style in-place file editing"),
+            detect("perl -i -pe 's/foo/bar/' README.md"),
+            Some(Denial::InPlaceEdit { command: "perl" }),
         );
     }
 
@@ -615,22 +672,17 @@ mod tests {
     #[test]
     fn detects_ruby_inplace() {
         assert_eq!(
-            detect("ruby -i -pe 'gsub(/foo/, \"bar\")' README.md").as_deref(),
-            Some("`ruby -i` style in-place file editing"),
+            detect("ruby -i -pe 'gsub(/foo/, \"bar\")' README.md"),
+            Some(Denial::InPlaceEdit { command: "ruby" }),
         );
-    }
-
-    #[test]
-    fn detects_inplace_in_compound_command() {
-        assert!(detect("cd src && sed -i 's/foo/bar/' main.rs").is_some());
     }
 
     #[test]
     fn detects_inplace_with_path_prefix() {
         // パス付きでも理由文にはコマンド名本体だけが載る。
         assert_eq!(
-            detect("/usr/bin/sed -i 's/foo/bar/' main.rs").as_deref(),
-            Some("`sed -i` style in-place file editing"),
+            detect("/usr/bin/perl -i -pe 's/foo/bar/' README.md"),
+            Some(Denial::InPlaceEdit { command: "perl" }),
         );
     }
 
@@ -691,8 +743,8 @@ mod tests {
     #[test]
     fn detects_node_write_file() {
         assert_eq!(
-            detect("node -e 'require(\"fs\").writeFileSync(\"a.txt\", \"x\")'").as_deref(),
-            Some("a `node` one-liner that writes to files"),
+            detect("node -e 'require(\"fs\").writeFileSync(\"a.txt\", \"x\")'"),
+            Some(Denial::WriteOneLiner { command: "node" }),
         );
     }
 
@@ -748,19 +800,19 @@ mod tests {
     #[test]
     fn detects_sed_read_only() {
         // 読み取り専用の用途でもコマンドごと拒否する。
-        // 理由文に検出したコマンド名とReadツールへの誘導が載ることを完全比較で固定する。
+        // 案内するツールが変わるので、ファイルへ書き込まないことを完全比較で固定する。
         assert_eq!(
-            detect("sed -n '1,10p' src/main.rs").as_deref(),
-            Some(concat!(
-                "use of `sed`, which is rejected regardless of its purpose ",
-                "(to view part of a file, use the Read tool with offset and limit instead)",
-            )),
+            detect("sed -n '1,10p' src/main.rs"),
+            Some(Denial::SedOrAwk { writes_file: false }),
         );
     }
 
     #[test]
     fn detects_sed_pipe_filter() {
-        assert!(detect("cat log.txt | sed 's/foo/bar/'").is_some());
+        assert_eq!(
+            detect("cat log.txt | sed 's/foo/bar/'"),
+            Some(Denial::SedOrAwk { writes_file: false }),
+        );
     }
 
     #[test]
@@ -769,17 +821,34 @@ mod tests {
             "sed -f fix.sed src/Main.hs > /tmp/tmp.hs ",
             "&& cp /tmp/tmp.hs src/Main.hs",
         );
-        assert!(detect(command).is_some());
+        assert_eq!(
+            detect(command),
+            Some(Denial::SedOrAwk { writes_file: true }),
+        );
+    }
+
+    #[test]
+    fn detects_sed_piped_into_tee() {
+        assert_eq!(
+            detect("sed 's/foo/bar/' a.txt | tee b.txt"),
+            Some(Denial::SedOrAwk { writes_file: true }),
+        );
+    }
+
+    #[test]
+    fn detects_sed_read_only_before_redirect_of_other_command() {
+        // sedのコマンドの終わり以降のリダイレクトは別コマンドのもの。
+        assert_eq!(
+            detect("sed -n 1p a.txt && echo done > log.txt"),
+            Some(Denial::SedOrAwk { writes_file: false }),
+        );
     }
 
     #[test]
     fn detects_awk_read_only() {
         assert_eq!(
-            detect("awk '{print $1}' a.txt").as_deref(),
-            Some(concat!(
-                "use of `awk`, which is rejected regardless of its purpose ",
-                "(to view part of a file, use the Read tool with offset and limit instead)",
-            )),
+            detect("awk '{print $1}' a.txt"),
+            Some(Denial::SedOrAwk { writes_file: false }),
         );
     }
 
@@ -791,15 +860,19 @@ mod tests {
             "awk '/^test-suite/ { t = 1 } t && /^    text >=2.1 && <2.2,$/ { next } { print }' ",
             "foo.cabal > /tmp/tmp.cabal && cp /tmp/tmp.cabal foo.cabal",
         );
-        assert!(detect(command).is_some());
+        assert_eq!(
+            detect(command),
+            Some(Denial::SedOrAwk { writes_file: true }),
+        );
     }
 
     #[test]
     fn detects_every_rejected_command_variant() {
         for name in ["sed", "gsed", "awk", "gawk", "mawk", "nawk"] {
             let command = format!("{name} 'x' a.txt");
-            assert!(
-                detect(&command).is_some(),
+            assert_eq!(
+                detect(&command),
+                Some(Denial::SedOrAwk { writes_file: false }),
                 "command {name} should be detected",
             );
         }
@@ -807,10 +880,9 @@ mod tests {
 
     #[test]
     fn detects_rejected_command_with_path_prefix() {
-        // パス付きでも理由文にはコマンド名本体だけが載る。
-        assert!(
-            detect("/usr/bin/awk '{print}' a.txt")
-                .is_some_and(|detected| detected.starts_with("use of `awk`,"))
+        assert_eq!(
+            detect("/usr/bin/awk '{print}' a.txt"),
+            Some(Denial::SedOrAwk { writes_file: false }),
         );
     }
 
@@ -906,8 +978,8 @@ mod tests {
             "&& cp /tmp/tmp.hs src/Main.hs",
         );
         assert_eq!(
-            detect(command).as_deref(),
-            Some("`grep` output written to files"),
+            detect(command),
+            Some(Denial::FilterOutputToFile { command: "grep" }),
         );
     }
 
@@ -915,18 +987,19 @@ mod tests {
     fn detects_every_filter_command_variant() {
         for name in ["grep", "egrep", "fgrep"] {
             let command = format!("{name} -v x a.txt > b.txt");
-            assert!(
-                detect(&command).is_some(),
-                "command {name} should be detected",
+            assert_eq!(
+                detect(&command),
+                Some(Denial::FilterOutputToFile { command: name }),
             );
         }
     }
 
     #[test]
     fn detects_grep_with_path_prefix() {
+        // パス付きでも理由文にはコマンド名本体だけが載る。
         assert_eq!(
-            detect("/usr/bin/grep -v x a.txt > b.txt").as_deref(),
-            Some("`grep` output written to files"),
+            detect("/usr/bin/grep -v x a.txt > b.txt"),
+            Some(Denial::FilterOutputToFile { command: "grep" }),
         );
     }
 
@@ -1076,10 +1149,9 @@ mod tests {
 
     #[test]
     fn detects_cat_heredoc_file_creation() {
-        // 理由文を完全比較で固定する。
         assert_eq!(
-            detect("cat > a.txt <<'EOF'\nhello\nEOF").as_deref(),
-            Some("writing files with `cat` and a heredoc"),
+            detect("cat > a.txt <<'EOF'\nhello\nEOF"),
+            Some(Denial::HeredocFile),
         );
     }
 

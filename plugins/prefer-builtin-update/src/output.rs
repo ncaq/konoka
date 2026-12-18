@@ -23,15 +23,15 @@ mod tests {
     use super::*;
     use serde_json::Value;
 
-    fn capture(detected: &str) -> String {
+    fn capture(reason: &str) -> String {
         let mut buf = Vec::new();
-        write_deny(&mut buf, detected, Guidance::Update).expect("write should succeed");
+        write_deny(&mut buf, reason).expect("write should succeed");
         String::from_utf8(buf).expect("output should be utf-8")
     }
 
     #[test]
     fn writes_single_line_json() {
-        let output = capture("`sed -i` style in-place file editing");
+        let output = capture("reason");
         assert!(output.ends_with('\n'), "output should end with newline");
         let trimmed = output.trim_end_matches('\n');
         assert!(!trimmed.contains('\n'), "JSON body should be a single line");
@@ -39,17 +39,12 @@ mod tests {
 
     #[test]
     fn writes_expected_structure() {
-        let output = capture("`sed -i` style in-place file editing");
+        let output = capture("reason");
         let value: Value = serde_json::from_str(output.trim_end()).expect("valid JSON");
         let specific = &value["hookSpecificOutput"];
         assert_eq!(specific["hookEventName"], "PreToolUse");
         assert_eq!(specific["permissionDecision"], "deny");
-        assert!(
-            specific["permissionDecisionReason"]
-                .as_str()
-                .expect("reason should be a string")
-                .contains("`sed -i` style in-place file editing"),
-        );
+        assert_eq!(specific["permissionDecisionReason"], "reason");
     }
 
     #[test]
@@ -63,11 +58,7 @@ mod tests {
                 Ok(())
             }
         }
-        let result = write_deny(
-            FailingWriter,
-            "`sed -i` style in-place file editing",
-            Guidance::Update,
-        );
+        let result = write_deny(FailingWriter, "reason");
         assert!(result.is_err());
     }
 }

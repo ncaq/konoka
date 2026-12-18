@@ -139,47 +139,13 @@ mod tests {
 
     #[test]
     fn output_contains_expected_fields() {
-        let output = mk_deny_output("`sed -i` style in-place editing", Guidance::Update);
+        let output = mk_deny_output("reason");
         let value = serde_json::to_value(&output).expect("should serialize");
 
         let specific = &value["hookSpecificOutput"];
         assert_eq!(specific["hookEventName"], "PreToolUse");
         assert_eq!(specific["permissionDecision"], "deny");
-        let reason = specific["permissionDecisionReason"]
-            .as_str()
-            .expect("permissionDecisionReason should be a string");
-        assert!(
-            reason.contains("`sed -i` style in-place editing"),
-            "reason should contain the detected description",
-        );
-        assert!(
-            reason.contains("Edit tool"),
-            "reason should steer to the Edit tool",
-        );
-    }
-
-    #[test]
-    fn inline_script_output_steers_to_script_file() {
-        let output = mk_deny_output(
-            "inline script execution with `python3 -c`",
-            Guidance::InlineScript,
-        );
-        let value = serde_json::to_value(&output).expect("should serialize");
-
-        let reason = value["hookSpecificOutput"]["permissionDecisionReason"]
-            .as_str()
-            .expect("permissionDecisionReason should be a string");
-        assert!(
-            reason.contains("inline script execution with `python3 -c`"),
-            "reason should contain the detected description",
-        );
-        assert!(
-            reason.contains("Write the script to a file with the Write tool"),
-            "reason should steer to writing a script file",
-        );
-        assert!(
-            !reason.contains("Edit tool"),
-            "reason should not steer to the Edit tool",
-        );
+        // 拒否理由は前置きなどを足さずにそのまま載せる。
+        assert_eq!(specific["permissionDecisionReason"], "reason");
     }
 }
