@@ -6,6 +6,7 @@
 use brush_parser::ast::{
     self, AndOr, Command, CommandPrefixOrSuffixItem, CompoundCommand, CompoundList,
     ExtendedTestExpr, FunctionBody, IoFileRedirectTarget, IoRedirect, Program, SimpleCommand,
+    UnexpandedArithmeticExpr,
 };
 use brush_parser::word::{self, WordPiece, WordPieceWithSource};
 use brush_parser::{ParseError, Parser, ParserOptions, unquote_str};
@@ -56,6 +57,21 @@ struct Source<'s> {
     ///
     /// 位置を特定できなければ`None`。
     offset: Option<usize>,
+}
+
+/// 中のコマンド置換を辿る対象の文字列。
+///
+/// 単語のほかに、ヒアドキュメントの本文や、パラメータ展開と算術式の中身がこれになる。
+struct Expandable<'t> {
+    text: &'t str,
+    /// 元のコマンド文字列の中で、この文字列が始まるバイト位置。
+    ///
+    /// 位置を特定できなければ`None`。
+    start: Option<usize>,
+    /// 二重引用符の中と同じ規則で読むか。
+    ///
+    /// 二重引用符の中では、`'`は引用符ではなくただの文字で、`$(...)`は`'`に囲まれていても実行される。
+    quoted: bool,
 }
 
 impl Script {
@@ -124,8 +140,14 @@ impl Script {
 
     fn compound(&mut self, compound: &CompoundCommand, source: &Source) {
         match compound {
-            CompoundCommand::Arithmetic(_) => {}
-            CompoundCommand::ArithmeticForClause(clause) => self.list(&clause.body.list, source),
+            CompoundCommand::Arithmetic(command) => self.arithmetic(&command.expr),
+            CompoundCommand::ArithmeticForClause(clause) => {
+                let exprs = [&clause.initializer, &clause.condition, &clause.updater];
+                for expr in exprs.into_iter().flatten() {
+                    self.arithmetic(expr);
+                }
+                self.list(&clause.body.list, source);
+            }
             CompoundCommand::BraceGroup(group) => self.list(&group.list, source),
             CompoundCommand::Subshell(subshell) => self.list(&subshell.list, source),
             CompoundCommand::ForClause(clause) => {
@@ -137,6 +159,9 @@ impl Script {
             CompoundCommand::CaseClause(clause) => {
                 self.word(&clause.value, source);
                 for case in &clause.cases {
+                    for pattern in &case.patterns {
+                        self.word(pattern, source);
+                    }
                     if let Some(list) = &case.cmd {
                         self.list(list, source);
                     }
@@ -209,7 +234,11 @@ impl Script {
 
     fn redirect(&mut self, redirect: &IoRedirect, source: &Source) {
         match redirect {
-            IoRedirect::File(_, _, IoFileRedirectTarget::Filename(word))
+            IoRedirect::File(
+                _,
+                _,
+                IoFileRedirectTarget::Filename(word) | IoFileRedirectTarget::Duplicate(word),
+            )
             | IoRedirect::OutputAndError(word, _)
             | IoRedirect::HereString(_, word) => {
                 self.word(word, source);
@@ -217,37 +246,38 @@ impl Script {
             IoRedirect::File(_, _, IoFileRedirectTarget::ProcessSubstitution(_, subshell)) => {
                 self.list(&subshell.list, source);
             }
-            IoRedirect::File(
-                _,
-                _,
-                IoFileRedirectTarget::Fd(_) | IoFileRedirectTarget::Duplicate(_),
-            ) => {}
-            // ヒアドキュメントの本文の中のコマンド置換は、位置を特定できないので辿らない。
-            IoRedirect::HereDocument(_, _) => {}
+            IoRedirect::File(_, _, IoFileRedirectTarget::Fd(_)) => {}
+            // 終端の語に引用符が付いたヒアドキュメントの本文は展開されないので、ただの文字列。
+            IoRedirect::HereDocument(_, document) => {
+                if document.requires_expansion {
+                    self.heredoc_body(&document.doc, source);
+                }
+            }
         }
     }
 
-    /// 単語の位置を求めて、単語の中のコマンド置換を解析して辿る。
+    /// 元のコマンド文字列の中で単語が占める位置を求める。
     ///
     /// brush-parserが返す単語の文字列は、行の継続(`\`と改行)が取り除かれている。
     /// 書かれた通りの文字列と一致しない単語は、位置を特定できないものとして扱う。
-    fn word(&mut self, word: &ast::Word, source: &Source) -> Word {
+    fn span(word: &ast::Word, source: &Source) -> Option<Range<usize>> {
         let local = word
             .loc
             .as_ref()
             .map(|loc| loc.start.byte_offset..loc.end.byte_offset)
-            .filter(|span| source.text.get(span.clone()) == Some(word.value.as_str()));
-        let span = source
-            .offset
-            .zip(local)
-            .map(|(offset, local)| offset + local.start..offset + local.end);
-        match word::parse(&word.value, &ParserOptions::default()) {
-            Ok(pieces) => {
-                let start = span.as_ref().map(|span| span.start);
-                self.command_substitutions(&word.value, &pieces, start);
-            }
-            Err(error) => self.fail(&error),
-        }
+            .filter(|span| source.text.get(span.clone()) == Some(word.value.as_str()))?;
+        let offset = source.offset?;
+        Some(offset + local.start..offset + local.end)
+    }
+
+    /// 単語の位置を求めて、単語の中のコマンド置換を解析して辿る。
+    fn word(&mut self, word: &ast::Word, source: &Source) -> Word {
+        let span = Self::span(word, source);
+        self.expansions(&Expandable {
+            text: &word.value,
+            start: span.as_ref().map(|span| span.start),
+            quoted: false,
+        });
         Word {
             raw: word.value.clone(),
             value: unquote_str(&word.value),
@@ -255,38 +285,111 @@ impl Script {
         }
     }
 
+    /// 展開されるヒアドキュメントの本文の中のコマンド置換を辿る。
+    fn heredoc_body(&mut self, body: &ast::Word, source: &Source) {
+        self.expansions(&Expandable {
+            text: &body.value,
+            start: Self::span(body, source).map(|span| span.start),
+            quoted: true,
+        });
+    }
+
+    /// `(( ... ))`の算術式の中のコマンド置換を辿る。
+    ///
+    /// 構文木は式が書かれた位置を持たないので、中の単語は位置を特定できない。
+    fn arithmetic(&mut self, expr: &UnexpandedArithmeticExpr) {
+        self.expansions(&Expandable {
+            text: &expr.value,
+            start: None,
+            quoted: true,
+        });
+    }
+
+    /// 文字列を構成要素に分解して、中のコマンド置換を辿る。
+    fn expansions(&mut self, target: &Expandable) {
+        let options = ParserOptions::default();
+        let pieces = if target.quoted {
+            word::parse_heredoc(target.text, &options)
+        } else {
+            word::parse(target.text, &options)
+        };
+        match pieces {
+            Ok(pieces) => self.pieces(target, &pieces, target.quoted),
+            Err(error) => self.fail(&error),
+        }
+    }
+
     /// `$(...)`とバッククォートのコマンド置換の中身を、コマンド文字列として解析して辿る。
     ///
-    /// `word`は構成要素に分解する前の単語で、
-    /// `start`は元のコマンド文字列の中でその単語が始まる位置。
-    fn command_substitutions(
-        &mut self,
-        word: &str,
-        pieces: &[WordPieceWithSource],
-        start: Option<usize>,
-    ) {
+    /// `${x:-$(rm a)}`や`$(( $(rm a) ))`のように、
+    /// パラメータ展開と算術式の中に入れ子になったコマンド置換も辿る。
+    ///
+    /// `pieces`は`target`の文字列を分解した構成要素で、
+    /// `quoted`は`pieces`が二重引用符の中にあるか。
+    fn pieces(&mut self, target: &Expandable, pieces: &[WordPieceWithSource], quoted: bool) {
         for piece in pieces {
-            let (text, open, close) = match &piece.piece {
+            // 構成要素から外側の記号を外した、書かれた通りの中身。
+            let enclosed = |open: &str, close: &str| {
+                let text = target
+                    .text
+                    .get(piece.start_index..piece.end_index)?
+                    .strip_prefix(open)?
+                    .strip_suffix(close)?;
+                let start = target
+                    .start
+                    .map(|start| start + piece.start_index + open.len());
+                Some(Expandable {
+                    text,
+                    start,
+                    quoted,
+                })
+            };
+            match &piece.piece {
                 WordPiece::DoubleQuotedSequence(inner)
                 | WordPiece::GettextDoubleQuotedSequence(inner) => {
-                    self.command_substitutions(word, inner, start);
-                    continue;
+                    self.pieces(target, inner, true);
                 }
-                WordPiece::CommandSubstitution(text) => (text, "$(", ")"),
-                WordPiece::BackquotedCommandSubstitution(text) => (text, "`", "`"),
-                _ => continue,
-            };
-            // brush-parserは、入れ子のバッククォートのエスケープを外した中身を返す。
-            // 中身が書かれた通りの文字列と一致する場合だけ、位置を引き継ぐ。
-            let written = word
-                .get(piece.start_index..piece.end_index)
-                .and_then(|written| written.strip_prefix(open))
-                .and_then(|written| written.strip_suffix(close));
-            let offset = start
-                .filter(|_| written == Some(text.as_str()))
-                .map(|start| start + piece.start_index + open.len());
-            self.source(&Source { text, offset });
+                WordPiece::CommandSubstitution(text) => {
+                    self.command_substitution(text, enclosed("$(", ")").as_ref());
+                }
+                WordPiece::BackquotedCommandSubstitution(text) => {
+                    self.command_substitution(text, enclosed("`", "`").as_ref());
+                }
+                // 構文木は展開の種類ごとに形が違うので、
+                // 書かれた通りの中身を文字列として分解し直して、種類を問わずに辿る。
+                // `$x`のように波括弧の無い展開は、中にコマンド置換を書けない。
+                WordPiece::ParameterExpansion(_) => {
+                    if let Some(inner) = enclosed("${", "}") {
+                        self.expansions(&inner);
+                    }
+                }
+                // 算術式の中は、二重引用符の中と同じ規則で展開される。
+                WordPiece::ArithmeticExpression(expr) => match enclosed("$((", "))") {
+                    Some(inner) => self.expansions(&Expandable {
+                        quoted: true,
+                        ..inner
+                    }),
+                    None => self.arithmetic(expr),
+                },
+                WordPiece::Text(_)
+                | WordPiece::SingleQuotedText(_)
+                | WordPiece::AnsiCQuotedText(_)
+                | WordPiece::TildeExpansion(_)
+                | WordPiece::EscapeSequence(_) => {}
+            }
         }
+    }
+
+    /// コマンド置換の中身をコマンド文字列として解析して辿る。
+    ///
+    /// `written`は書かれた通りの中身。
+    /// brush-parserは、入れ子のバッククォートのエスケープを外した中身を返す。
+    /// 中身が書かれた通りの文字列と一致する場合だけ、位置を引き継ぐ。
+    fn command_substitution(&mut self, text: &str, written: Option<&Expandable>) {
+        let offset = written
+            .filter(|written| written.text == text)
+            .and_then(|written| written.start);
+        self.source(&Source { text, offset });
     }
 }
 
