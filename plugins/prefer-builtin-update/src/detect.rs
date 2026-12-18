@@ -85,26 +85,39 @@ fn is_interpreter(word: &str) -> bool {
     interpreter_of(basename(word)).is_some()
 }
 
-/// `after`(コマンド名より後のトークン列)にin-place編集フラグが含まれるか。
+/// 引数がin-place編集フラグか。
 ///
-/// 走査は次の`Punctuation`(コマンド境界)まで。以降は別コマンドなので対象外。
 /// `-i`は`-pi`や`-i.bak`のような結合形でも書かれるため、
 /// `--`で始まらないフラグは`i`を含むかどうかで判定する。
-fn has_inplace_flag(after: &[Tok]) -> bool {
-    for tok in after {
-        match tok {
-            Tok::Punctuation(_) => break,
-            Tok::Word(w) => {
-                if w.starts_with("--in-place")
-                    || (!w.starts_with("--") && w.starts_with('-') && w.contains('i'))
-                {
-                    return true;
-                }
-            }
-            Tok::Whitespace(_) => {}
+fn is_inplace_flag(arg: &str) -> bool {
+    arg.starts_with("--in-place")
+        || (!arg.starts_with("--") && arg.starts_with('-') && arg.contains('i'))
+}
+
+/// `rest`(コマンド名より後ろのコマンド文字列)の、
+/// そのコマンド自身の引数にin-place編集フラグが含まれるか。
+///
+/// トークン列と違いシェルの引用符を解釈しながら、
+/// シェルメタ文字か改行までをそのコマンドの引数として読む。
+/// `sed -e 's/a/b/;s/c/d/' -i`のような引用符の中の`;`で走査をやめたり、
+/// `sed 's/a -i b/'`のような引用符の中の`-i`をフラグと取り違えたりしないようにするため。
+/// 改行より後ろは別のコマンドなので見ない。
+///
+/// 行末の`\`による行の継続は、
+/// `read_shell_word`が`\`の次の改行を単語に取り込むので跨いで読み進める。
+fn has_inplace_flag(rest: &str) -> bool {
+    let mut chars = rest.chars().peekable();
+    loop {
+        let word = read_shell_word(&mut chars);
+        if is_inplace_flag(&word) {
+            return true;
+        }
+        // 空の単語は引数の終わりか、`''`のような空の引用符。
+        // 後ろに空白が続くなら空の引用符なので読み進める。
+        if word.is_empty() && !matches!(chars.peek(), Some(' ' | '\t')) {
+            return false;
         }
     }
-    false
 }
 
 /// `open(`の引数の中に現れたら書き込みとみなす文字列。
@@ -512,7 +525,7 @@ fn detect_command<'s>(command: &'s str, tokens: &[Tok<'s>]) -> Option<Denial<'s>
         let name = command_name(word);
         let rest = &command[end..];
         if is_rejected_command(name) {
-            let writes_file = has_inplace_flag(&tokenize(rest)) || scan_io(rest).writes_file;
+            let writes_file = has_inplace_flag(rest) || scan_io(rest).writes_file;
             return Some(Denial::SedOrAwk { writes_file });
         }
         if is_filter_command(name) && scan_io(rest).writes_file {
@@ -536,11 +549,17 @@ pub fn detect(command: &str) -> Option<Denial<'_>> {
     let tokens = tokenize(command);
 
     // sed/perl/rubyのin-place編集フラグ。
-    let inplace = tokens.iter().enumerate().find_map(|(i, t)| match *t {
-        Tok::Word(w) if is_inplace_capable(w) && has_inplace_flag(&tokens[i + 1..]) => {
-            Some(basename(w))
+    // トークンは元の文字列を隙間なく分割したものなので、
+    // バイト長を積算すればその単語の直後の位置が分かる。
+    let mut end = 0;
+    let inplace = tokens.iter().find_map(|t| {
+        end += t.byte_len();
+        match *t {
+            Tok::Word(w) if is_inplace_capable(w) && has_inplace_flag(&command[end..]) => {
+                Some(basename(w))
+            }
+            _ => None,
         }
-        _ => None,
     });
     match inplace {
         // sedはコマンドごと拒否するので、
