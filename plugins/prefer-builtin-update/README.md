@@ -278,7 +278,7 @@ sedとawkとgrepはコマンド名の位置にある場合だけを対象にす�
 - `env`、`sudo`、`doas`
 - `command`、`builtin`、`exec`
 - `nice`、`nohup`、`time`、`timeout`、`stdbuf`
-- `xargs`、`busybox`
+- `xargs`、`busybox`、`watch`
 
 `ionice -c 3 sed -n 1p a.txt`のような、ここに無いコマンド越しのsedとawkとgrepは見逃します。
 in-place編集のフラグとインラインスクリプトは、コマンド名の位置を問わずに検出します。

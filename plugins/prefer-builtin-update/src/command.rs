@@ -21,7 +21,7 @@ struct Wrapper {
 }
 
 #[rustfmt::skip]
-const WRAPPERS: [Wrapper; 13] = [
+const WRAPPERS: [Wrapper; 14] = [
     Wrapper { name: "env", value_options: &["-u", "--unset", "-C", "--chdir"], operands: 0 },
     Wrapper {
         name: "sudo",
@@ -58,6 +58,12 @@ const WRAPPERS: [Wrapper; 13] = [
         operands: 0,
     },
     Wrapper { name: "busybox", value_options: &[], operands: 0 },
+    // `watch`は引数を繋げてシェルに渡すので、引用符で囲まずに書いた引数はコマンドとその引数になる。
+    Wrapper {
+        name: "watch",
+        value_options: &["-n", "--interval", "-q", "--equexit"],
+        operands: 0,
+    },
 ];
 
 /// findで後ろにコマンドを取るオプション。
