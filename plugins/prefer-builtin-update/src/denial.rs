@@ -109,6 +109,10 @@ impl Denial<'_> {
 /// 本文の渡し方を問わず拒否することを書く。
 fn inline_script_prohibition(matched: &str) -> String {
     format!(
-        "Do not run inline scripts ({matched}), whether passed as an argument, a heredoc, or a pipe."
+        concat!(
+            "Do not run inline scripts ({}), ",
+            "whether passed as an argument, a heredoc, or a pipe.",
+        ),
+        matched,
     )
 }
