@@ -8,7 +8,7 @@ use brush_parser::ast::{
     ExtendedTestExpr, FunctionBody, IoFileRedirectTarget, IoRedirect, Program, SimpleCommand,
     UnexpandedArithmeticExpr,
 };
-use brush_parser::word::{self, ParameterExpr, WordPiece, WordPieceWithSource};
+use brush_parser::word::{self, Parameter, ParameterExpr, WordPiece, WordPieceWithSource};
 use brush_parser::{ParseError, Parser, ParserOptions, unquote_str};
 use std::ops::Range;
 
@@ -71,29 +71,68 @@ struct Expandable<'t> {
     /// 二重引用符の中と同じ規則で読むか。
     ///
     /// 二重引用符の中では、`'`は引用符ではなくただの文字で、`$(...)`は`'`に囲まれていても実行される。
-    /// ただし二重引用符の中でも、`takes_pattern`が真になる展開の中身は引用符の外と同じ規則で読む。
+    /// `${...}`の中身は、外側の規則をそのまま引き継ぐとは限らない。
+    /// 展開の種類ごとの規則は`reads_operand_as_quoted`に、添字の規則は`parameter_expansion`にある。
     quoted: bool,
 }
 
-/// パターンを取るパラメータ展開か。
+/// パラメータ展開の、パラメータより後ろを二重引用符の中と同じ規則で読むか。
 ///
-/// `${x#pattern}`や`${x/pattern/string}`のような展開は、二重引用符の中に書かれていても、
-/// bashは中身の全体を引用符の外と同じ規則で読む。
-/// `"${x#'$(rm a)'}"`の`'`は引用符で、囲まれたコマンド置換は実行されない。
-/// `"${x:-'$(rm a)'}"`のような他の展開では、`'`はただの文字で、コマンド置換は実行される。
-fn takes_pattern(expr: &ParameterExpr) -> bool {
-    matches!(
-        expr,
+/// `inherited`は、展開そのものが二重引用符の中に書かれているか。
+/// bashは展開の種類によって、外側の引用符とは別の規則で中身を読む。
+///
+/// - `${x#pattern}`や`${x/pattern/string}`のようなパターンを取る展開は、
+///   二重引用符の中に書かれていても、引用符の外と同じ規則で読む。
+///   `"${x#'$(rm a)'}"`の`'`は引用符で、囲まれたコマンド置換は実行されない。
+/// - `${x:offset:length}`の位置と長さは算術式なので、
+///   二重引用符の外に書かれていても、二重引用符の中と同じ規則で読む。
+///   `${x:'$(rm a)'}`の`'`はただの文字で、コマンド置換は実行される。
+/// - `${x:-word}`のような他の展開は、外側の規則をそのまま引き継ぐ。
+fn reads_operand_as_quoted(expr: &ParameterExpr, inherited: bool) -> bool {
+    match expr {
         ParameterExpr::RemoveSmallestSuffixPattern { .. }
-            | ParameterExpr::RemoveLargestSuffixPattern { .. }
-            | ParameterExpr::RemoveSmallestPrefixPattern { .. }
-            | ParameterExpr::RemoveLargestPrefixPattern { .. }
-            | ParameterExpr::UppercaseFirstChar { .. }
-            | ParameterExpr::UppercasePattern { .. }
-            | ParameterExpr::LowercaseFirstChar { .. }
-            | ParameterExpr::LowercasePattern { .. }
-            | ParameterExpr::ReplaceSubstring { .. }
-    )
+        | ParameterExpr::RemoveLargestSuffixPattern { .. }
+        | ParameterExpr::RemoveSmallestPrefixPattern { .. }
+        | ParameterExpr::RemoveLargestPrefixPattern { .. }
+        | ParameterExpr::UppercaseFirstChar { .. }
+        | ParameterExpr::UppercasePattern { .. }
+        | ParameterExpr::LowercaseFirstChar { .. }
+        | ParameterExpr::LowercasePattern { .. }
+        | ParameterExpr::ReplaceSubstring { .. } => false,
+        ParameterExpr::Substring { .. } => true,
+        _ => inherited,
+    }
+}
+
+/// `${x[index]}`のような添字付きのパラメータの、添字の文字列。
+fn subscript(expr: &ParameterExpr) -> Option<&str> {
+    let parameter = match expr {
+        ParameterExpr::Parameter { parameter, .. }
+        | ParameterExpr::UseDefaultValues { parameter, .. }
+        | ParameterExpr::AssignDefaultValues { parameter, .. }
+        | ParameterExpr::IndicateErrorIfNullOrUnset { parameter, .. }
+        | ParameterExpr::UseAlternativeValue { parameter, .. }
+        | ParameterExpr::ParameterLength { parameter, .. }
+        | ParameterExpr::RemoveSmallestSuffixPattern { parameter, .. }
+        | ParameterExpr::RemoveLargestSuffixPattern { parameter, .. }
+        | ParameterExpr::RemoveSmallestPrefixPattern { parameter, .. }
+        | ParameterExpr::RemoveLargestPrefixPattern { parameter, .. }
+        | ParameterExpr::Substring { parameter, .. }
+        | ParameterExpr::Transform { parameter, .. }
+        | ParameterExpr::UppercaseFirstChar { parameter, .. }
+        | ParameterExpr::UppercasePattern { parameter, .. }
+        | ParameterExpr::LowercaseFirstChar { parameter, .. }
+        | ParameterExpr::LowercasePattern { parameter, .. }
+        | ParameterExpr::ReplaceSubstring { parameter, .. } => parameter,
+        ParameterExpr::VariableNames { .. } | ParameterExpr::MemberKeys { .. } => return None,
+    };
+    match parameter {
+        Parameter::NamedWithIndex { index, .. } => Some(index),
+        Parameter::Positional(_)
+        | Parameter::Special(_)
+        | Parameter::Named(_)
+        | Parameter::NamedWithAllIndices { .. } => None,
+    }
 }
 
 impl Script {
@@ -382,10 +421,7 @@ impl Script {
                 // `$x`のように波括弧の無い展開は、中にコマンド置換を書けない。
                 WordPiece::ParameterExpansion(expr) => {
                     if let Some(inner) = enclosed("${", "}") {
-                        self.expansions(&Expandable {
-                            quoted: quoted && !takes_pattern(expr),
-                            ..inner
-                        });
+                        self.parameter_expansion(expr, &inner);
                     }
                 }
                 // 算術式の中は、二重引用符の中と同じ規則で展開される。
@@ -402,6 +438,50 @@ impl Script {
                 | WordPiece::TildeExpansion(_)
                 | WordPiece::EscapeSequence(_) => {}
             }
+        }
+    }
+
+    /// `${...}`の中身の中のコマンド置換を辿る。
+    ///
+    /// `inner`は`${`と`}`を外した、書かれた通りの中身。
+    /// 添字と、添字より後ろとで、`'`を引用符として読むかが違うので、分けて辿る。
+    fn parameter_expansion(&mut self, expr: &ParameterExpr, inner: &Expandable) {
+        let operand_quoted = reads_operand_as_quoted(expr, inner.quoted);
+        let Some(index) = subscript(expr) else {
+            self.expansions(&Expandable {
+                quoted: operand_quoted,
+                ..*inner
+            });
+            return;
+        };
+        // パラメータの名前は`[`を含まないので、最初の`[`の直後から添字が始まる。
+        let range = inner.text.find('[').and_then(|open| {
+            let range = open + 1..(open + 1).checked_add(index.len())?;
+            let closed = inner.text.get(range.end..)?.starts_with(']');
+            (closed && inner.text.get(range.clone()) == Some(index)).then_some(range)
+        });
+        // 通常の配列の添字は算術式なので、外側の規則に関係なく`'`はただの文字で、
+        // 囲まれたコマンド置換も実行される。
+        // 連想配列の添字では`'`は引用符で、囲まれたコマンド置換は実行されない。
+        // どちらの配列かは分からないので、`'`を含む添字の中は位置を特定できないものとして扱う。
+        // 中の`rm`を書き換えることも、他の`rm`だけを書き換えることもしないため。
+        let index_start = range
+            .as_ref()
+            .filter(|_| !index.contains('\''))
+            .and_then(|range| Some(inner.start? + range.start));
+        self.expansions(&Expandable {
+            text: index,
+            start: index_start,
+            quoted: true,
+        });
+        // 添字より後ろ。書かれた通りの中身から添字を切り出せなければ、中身の全体を辿る。
+        let rest_start = range.map_or(0, |range| range.end);
+        if let Some(rest) = inner.text.get(rest_start..) {
+            self.expansions(&Expandable {
+                text: rest,
+                start: inner.start.map(|start| start + rest_start),
+                quoted: operand_quoted,
+            });
         }
     }
 
