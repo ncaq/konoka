@@ -18,7 +18,6 @@
         "hooks": [
           {
             "type": "command",
-            "if": "Bash(rm:*)",
             "command": "${CLAUDE_PLUGIN_ROOT}/target/release/rm-to-trash",
             "args": [],
             "timeout": 10

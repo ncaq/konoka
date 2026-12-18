@@ -1,5 +1,11 @@
-use crate::serialize::{ToolInput, mk_hook_output};
+use crate::serialize::{ToolInput, mk_hook_output, mk_warning_output};
+use serde::Serialize;
 use std::io::{self, Write};
+
+/// ユーザへの警告を標準出力にJSONで出力する。
+pub fn output_warning(message: &str) -> Result<(), Box<dyn std::error::Error>> {
+    write_json(io::stdout().lock(), &mk_warning_output(message))
+}
 
 /// 書き換わったコマンドを標準出力にJSONで出力する。
 ///
@@ -12,15 +18,22 @@ pub fn output_tool_input(
     write_tool_input(io::stdout().lock(), tool_input, original, auto_approve)
 }
 
-/// 任意の`Write`にJSONを書き込む。
+/// 任意の`Write`に書き換わったコマンドのJSONを書き込む。
 fn write_tool_input<W: Write>(
-    mut writer: W,
+    writer: W,
     tool_input: ToolInput,
     original: &str,
     auto_approve: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let output = mk_hook_output(tool_input, original, auto_approve);
-    let json = serde_json::to_string(&output)?;
+    write_json(writer, &mk_hook_output(tool_input, original, auto_approve))
+}
+
+/// 任意の`Write`にJSONを1行で書き込む。
+fn write_json<W: Write, T: Serialize>(
+    mut writer: W,
+    output: &T,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let json = serde_json::to_string(output)?;
     writeln!(writer, "{json}")?;
     Ok(())
 }
