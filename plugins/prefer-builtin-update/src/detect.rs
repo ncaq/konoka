@@ -660,6 +660,40 @@ mod tests {
     }
 
     #[test]
+    fn detects_sed_inplace_flag_after_script_with_separator() {
+        // 引用符の中の`;`ではコマンドの終わりとみなさず、後ろのフラグまで見る。
+        assert_eq!(
+            detect("sed -e 's/a/b/;s/c/d/' -i a.txt"),
+            Some(Denial::SedOrAwk { writes_file: true }),
+        );
+    }
+
+    #[test]
+    fn detects_awk_inplace_flag_after_script_with_braces() {
+        assert_eq!(
+            detect("gawk '{ print }' -i inplace a.txt"),
+            Some(Denial::SedOrAwk { writes_file: true }),
+        );
+    }
+
+    #[test]
+    fn detects_perl_inplace_flag_after_script_with_separator() {
+        assert_eq!(
+            detect("perl -pe 's/a/b/; s/c/d/' -i a.txt"),
+            Some(Denial::InPlaceEdit { command: "perl" }),
+        );
+    }
+
+    #[test]
+    fn detects_sed_inplace_after_line_continuation() {
+        // 行末の`\`による行の継続は跨いでフラグを探す。
+        assert_eq!(
+            detect("sed \\\n  -i 's/a/b/' a.txt"),
+            Some(Denial::SedOrAwk { writes_file: true }),
+        );
+    }
+
+    #[test]
     fn detects_perl_inplace() {
         // 理由文に載るコマンド名の取り違えが起きないことを完全比較で固定する。
         assert_eq!(
@@ -844,6 +878,32 @@ mod tests {
         // sedのコマンドの終わり以降のリダイレクトは別コマンドのもの。
         assert_eq!(
             detect("sed -n 1p a.txt && echo done > log.txt"),
+            Some(Denial::SedOrAwk { writes_file: false }),
+        );
+    }
+
+    #[test]
+    fn detects_sed_read_only_before_flag_of_command_on_next_line() {
+        // 改行より後ろは別のコマンドなので、その`-i`はsedのフラグではない。
+        assert_eq!(
+            detect("sed -n 1p a.txt\ngrep -i x b.txt"),
+            Some(Denial::SedOrAwk { writes_file: false }),
+        );
+    }
+
+    #[test]
+    fn detects_awk_read_only_before_flag_of_command_on_next_line() {
+        assert_eq!(
+            detect("awk 'NR == 1' a.txt\ngrep -i foo b.txt"),
+            Some(Denial::SedOrAwk { writes_file: false }),
+        );
+    }
+
+    #[test]
+    fn detects_sed_read_only_with_flag_text_inside_script() {
+        // 引用符の中の`-i`はスクリプトの一部でフラグではない。
+        assert_eq!(
+            detect("sed -n 's/a -i b/p' a.txt"),
             Some(Denial::SedOrAwk { writes_file: false }),
         );
     }
@@ -1235,6 +1295,11 @@ mod tests {
     #[test]
     fn skips_flag_of_other_command() {
         assert!(detect("perl -ne 'print' a.txt && grep -i foo b.txt").is_none());
+    }
+
+    #[test]
+    fn skips_flag_of_command_on_next_line() {
+        assert!(detect("perl -ne 'print' a.txt\ngrep -i foo b.txt").is_none());
     }
 
     #[test]
