@@ -801,6 +801,37 @@ mod tests {
     }
 
     #[test]
+    fn skips_command_run_in_other_environment_behind_watch() {
+        // `watch`が実行する`ssh`も別の環境への入り口。
+        // 後ろの引数を`watch`のコマンド文字列として解析しない。
+        for command in [
+            "watch -n1 ssh host 'sed -n 1p a'",
+            "watch -n 1 ssh host 'sed -n 1p a'",
+            "watch ssh host sed -i s/a/b/ f",
+            "watch 'ssh host \"sed -n 1p a\"'",
+        ] {
+            assert!(detect(command).is_none(), "{command} should be skipped");
+        }
+    }
+
+    #[test]
+    fn detects_rejected_command_behind_watch() {
+        // 引用符で囲まずに`watch`へ渡したコマンドも、引用符で囲んだコマンド文字列も検査する。
+        for command in [
+            "watch sed -n 1p a.txt",
+            "watch -n 1 awk '{print}' a.txt",
+            "watch 'sed -n 1p a.txt'",
+            "watch -n 1 'sed -n 1p a.txt | head'",
+        ] {
+            assert_eq!(
+                detect(command),
+                Some(Denial::SedOrAwk { writes_file: false }),
+                "{command} should be detected",
+            );
+        }
+    }
+
+    #[test]
     fn detects_local_part_of_command_run_in_other_environment() {
         // 二重引用符の中のコマンド置換は、手元のシェルが展開する。
         assert!(detect("ssh host \"echo $(sed -n 1p a.txt)\"").is_some());
