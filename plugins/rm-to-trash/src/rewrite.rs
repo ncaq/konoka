@@ -693,6 +693,63 @@ mod tests {
     }
 
     #[test]
+    fn skips_wrapper_option_that_runs_no_command() {
+        // `sudo -e`はファイルの編集で、`sudo -l`は権限の表示。
+        // `doas -C`は設定の検査。どれも後ろの`rm`を実行しない。
+        for command in [
+            "sudo -e rm",
+            "sudo --edit rm",
+            "sudo -l rm foo",
+            "sudo --list rm foo",
+            "sudo -u root -e rm",
+            "sudo -ne rm",
+            "sudo -nl rm foo",
+            "sudo -eu root rm",
+            "doas -C /etc/doas.conf rm foo",
+            "env sudo -e rm",
+        ] {
+            assert!(rewrite(command).is_none(), "{command}");
+        }
+        // 実行されない`rm`は引数と同じ扱いなので、同じコマンドの他の`rm`は書き換える。
+        assert_eq!(
+            rewrite("sudo -l rm; rm a").as_deref(),
+            Some("sudo -l rm; trash a"),
+        );
+    }
+
+    #[test]
+    fn reads_combined_short_options_of_wrapper() {
+        // 結合した短いオプションの最後が値を取るなら、次の単語はその値。
+        assert_eq!(
+            rewrite("sudo -Hu root rm foo").as_deref(),
+            Some("sudo -Hu root trash foo"),
+        );
+        assert_eq!(
+            rewrite("ls | xargs -tn 1 rm").as_deref(),
+            Some("ls | xargs -tn 1 trash"),
+        );
+        // 値を取るオプションの後ろに文字が続いていれば、それが値。
+        assert_eq!(
+            rewrite("sudo -uroot rm foo").as_deref(),
+            Some("sudo -uroot trash foo"),
+        );
+        assert_eq!(
+            rewrite("ls | xargs -n1 rm").as_deref(),
+            Some("ls | xargs -n1 trash"),
+        );
+        // `-ul`の`l`はユーザ名で、権限を表示するオプションではない。
+        assert_eq!(
+            rewrite("sudo -ul rm foo").as_deref(),
+            Some("sudo -ul trash foo"),
+        );
+        // `-u`の値として書かれた`-e`も、編集のオプションではない。
+        assert_eq!(
+            rewrite("sudo -u -e rm foo").as_deref(),
+            Some("sudo -u -e trash foo"),
+        );
+    }
+
+    #[test]
     fn rewrites_find_exec_rm() {
         assert_eq!(
             rewrite("find . -name '*.o' -exec rm {} \\;").as_deref(),
