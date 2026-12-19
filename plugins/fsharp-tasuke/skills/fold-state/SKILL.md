@@ -1,6 +1,6 @@
 ---
 name: fold-state
-description: Carry state through F# code as explicit state transitions with List.fold, List.mapFold, recursion arguments, or a shared sequential Task fold instead of mutable variables, and build the list of things to do before doing them. Use when writing or reviewing F# code that updates a mutable variable in a loop, counts or accumulates across iterations, or runs side effects one after another.
+description: Carry state through F# code as explicit state transitions with higher-order functions such as List.fold, List.mapFold, and Seq.unfold, or a shared sequential Task fold, instead of mutable variables in loops or hand-written recursion, and build the list of things to do before doing them. Use when writing or reviewing F# code that updates a mutable variable in a loop, writes a recursive helper to carry state, counts or accumulates across iterations, or runs side effects one after another.
 user-invocable: false
 ---
 
@@ -16,10 +16,18 @@ user-invocable: false
 
 ## 形の選び方
 
+まず`fold`や`unfold`のような高階関数で書きます。
+当てはまる高階関数が無いときだけ再帰を使い、ループと`mutable`の組み合わせは最後の手段にします。
+高階関数で書くと、何が状態でいつ終わるのかが、関数の名前と引数の形に現れます。
+
 - 最後の状態だけが要るなら、`List.fold`を使います。
 - 要素ごとの出力も要るなら、`List.mapFold`を使います。
-- 途中で止まる処理や、ページ番号や試行回数のように前の結果で次の入力が決まる処理は、
-  状態を再帰の引数にします。
+- ページ番号のように前の結果で次の入力が決まり、いつ終わるのかも結果で決まるなら、
+  状態から次の要素と次の状態を作る`Seq.unfold`を使います。
+  段ごとに`Task`を待つなら、
+  [FSharp.Control.TaskSeq](https://github.com/fsprojects/FSharp.Control.TaskSeq)の`TaskSeq.unfoldAsync`を使います。
+  例は[fsharp-tasuke:http-client-retry](../http-client-retry/SKILL.md)のページングにあります。
+- 条件に合う最初の候補を探すなら、候補の列を遅延させて作って、`Seq.find`や`Seq.tryPick`を使います。
 - 要素ごとに副作用を待つなら、後述の逐次の畳み込みを使います。
 
 ```fsharp
@@ -29,13 +37,12 @@ let uniqueNames (names: string list) : string list =
     names
     |> List.mapFold
         (fun (used: Set<string>) (name: string) ->
-            let rec pick (candidate: string) (suffix: int) : string =
-                if Set.contains candidate used then
-                    pick $"%s{name}-%d{suffix + 1}" (suffix + 1)
-                else
-                    candidate
+            // 候補は元の名前から始めて、`-2`、`-3`と続ける。使われていない最初の候補を取る。
+            let unique =
+                Seq.initInfinite (fun index ->
+                    if index = 0 then name else $"%s{name}-%d{index + 1}")
+                |> Seq.find (fun candidate -> not (Set.contains candidate used))
 
-            let unique = pick name 1
             unique, Set.add unique used)
         Set.empty
     |> fst
@@ -105,9 +112,9 @@ let foldSequential
   `task`式のような計算式の`with`の中では`reraise ()`を書けないので、
   `ExceptionDispatchInfo.Capture(error).Throw()`で投げ直します。
 - `finally`や`use`の後始末が、失敗した時にも走るか。
-- 再帰の深さ。
+- 再帰を残す場合の、再帰の深さ。
   末尾再帰でない再帰は、入力の長さの分だけスタックを使います。
-  結果を蓄積する引数を足して末尾再帰にするか、`List.fold`にします。
+  結果を蓄積する引数を足して末尾再帰にします。
 
 ## `mutable`を残してよい場合
 
