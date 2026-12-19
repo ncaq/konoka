@@ -45,11 +45,17 @@ APIが`Retry-After`ヘッダを返すなら、それに従います。
 /// 応答が成功ではなかった時の、URLとステータスコードと応答の本文。
 exception RequestError of url: Uri * status: int * body: string with
     override this.Message =
-        $"HTTP %d{this.status}で失敗しました: %s{this.url.AbsoluteUri}\n%s{this.body}"
+        // クエリには秘密情報が入りうるので、メッセージにはパスまでを出す。
+        let url = this.url.GetLeftPart UriPartial.Path
+        $"HTTP %d{this.status}で失敗しました: %s{url}\n%s{this.body}"
 ```
 
 - 失敗の理由が本文に入るAPIでは、ステータスを確かめる前に本文を読んで、例外へ持たせます。
   本文が要らなければ、ステータスだけを持たせます。
+  本文が大きくなりうるAPIでは、メッセージへ入れる本文を先頭の一部に切り詰めます。
+- 例外のメッセージはログやCIの出力へ流れるので、秘密情報を入れません。
+  APIキーのような秘密情報は、クエリではなくヘッダで渡します。
+  メッセージに出すURLからは、上の例のようにクエリを除きます。
 - 接続の拒否や名前解決の失敗や打ち切りのように、応答そのものが得られなかった失敗は、
   ステータスとは別のものとして表します。
 - `EnsureSuccessStatusCode`や`GetFromJsonAsync`は、
