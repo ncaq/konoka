@@ -60,9 +60,10 @@ pub fn warns(command: &str) -> bool {
     match check(command) {
         Outcome::Warn(message) => {
             assert!(
-                message.starts_with(
-                    "prefer-builtin-update could not parse this Bash command, so it was not checked: "
-                ),
+                message.starts_with(concat!(
+                    "prefer-builtin-update could not parse this Bash command, ",
+                    "so it was not checked: ",
+                )),
                 "unexpected message: {message}",
             );
             true
@@ -120,7 +121,8 @@ pub fn write_one_liner(command: &str) -> Outcome {
 
 fn inline_script_prohibition(matched: &str) -> Outcome {
     Outcome::Deny(format!(
-        "Do not run inline scripts ({matched}), whether passed as an argument, a heredoc, or a pipe."
+        "Do not run inline scripts ({matched}), {}",
+        "whether passed as an argument, a heredoc, or a pipe.",
     ))
 }
 

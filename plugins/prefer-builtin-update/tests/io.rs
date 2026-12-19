@@ -14,10 +14,8 @@ fn output_json(input: &str) -> Value {
 
 #[test]
 fn reads_minimal_input() {
-    assert_eq!(
-        output_json(r#"{"tool_input": {"command": "sed -i s/a/b/ foo"}}"#)["hookSpecificOutput"]["permissionDecision"],
-        "deny",
-    );
+    let value = output_json(r#"{"tool_input": {"command": "sed -i s/a/b/ foo"}}"#);
+    assert_eq!(value["hookSpecificOutput"]["permissionDecision"], "deny");
 }
 
 #[test]
@@ -87,7 +85,10 @@ fn writes_deny_structure() {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
-                "permissionDecisionReason": "Do not use sed or awk for any purpose. Use the Edit tool to modify files.",
+                "permissionDecisionReason": concat!(
+                    "Do not use sed or awk for any purpose. ",
+                    "Use the Edit tool to modify files.",
+                ),
             }
         }),
     );
