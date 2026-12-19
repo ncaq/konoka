@@ -183,34 +183,44 @@ let endpoint (baseUri: Uri) (relative: string) : Uri =
 一覧のAPIは、既定の件数までしか返さないことがあります。
 最初のページだけを見ると、登録済みのものを未登録と取り違えます。
 
+次に取るページは前のページの結果で決まるので、
+ループや再帰ではなく、状態から次の要素と次の状態を作る`TaskSeq.unfoldAsync`で書きます。
+パッケージは[FSharp.Control.TaskSeq](https://github.com/fsprojects/FSharp.Control.TaskSeq)です。
+
 ```fsharp
 /// 一覧のAPIの応答の1ページ。
 type Page<'Item> = { Items: 'Item list; Total: int }
 
 /// 一覧のAPIを最後のページまで辿って、全ての項目を集める。
 let getAllItems (getPage: int -> Task<Page<'Item>>) : Task<'Item list> =
-    // ページごとの一覧をそのまま積んで、最後に1回だけ繋ぐ。
-    // 集めた一覧へページを継ぎ足すと、ページの数の2乗の複製になる。
-    let rec fromPage (page: int) (pages: 'Item list list) : Task<'Item list> =
-        task {
-            let! response = getPage page
-            let accumulated = response.Items :: pages
+    task {
+        // 状態は、次に取るページの番号と、それまでに集めた件数。取り終えたらNoneにする。
+        let! pages =
+            Some(1, 0)
+            |> TaskSeq.unfoldAsync (fun state ->
+                task {
+                    match state with
+                    | None -> return None
+                    | Some(page, collected) ->
+                        let! response = getPage page
+                        let collected = collected + List.length response.Items
 
-            // 進まないページを延々と辿らないように、空のページが返った時にも止める。
-            let finished =
-                List.isEmpty response.Items
-                || response.Total <= List.sumBy List.length accumulated
+                        // 進まないページを延々と辿らないように、空のページが返った時にも止める。
+                        let finished =
+                            List.isEmpty response.Items || response.Total <= collected
 
-            if finished then
-                return List.concat (List.rev accumulated)
-            else
-                return! fromPage (page + 1) accumulated
-        }
+                        let next = if finished then None else Some(page + 1, collected)
+                        return Some(response.Items, next)
+                })
+            |> TaskSeq.toListAsync
 
-    fromPage 1 []
+        // ページごとの一覧を、最後に1回だけ繋ぐ。
+        return List.concat pages
+    }
 ```
 
 総件数に達したことと、空のページが返ったことの、両方を終わりの条件にします。
+集めた件数は状態として持ち回って、ページごとに数え直しません。
 
 ## テスト
 
