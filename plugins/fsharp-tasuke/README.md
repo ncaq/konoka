@@ -56,6 +56,7 @@ F#開発の知識をカバーします。
 | `fold-state`            | 持ち回る状態を`mutable`ではなく畳み込みの状態として書く方針                        |
 | `json-record`           | JSONをFSharp.SystemTextJsonでレコードとの対応として読み書きする方針                |
 | `parser-combinator`     | 文字列の形の判定と書き換えを正規表現ではなくXParsecで書く方針                      |
+| `pure-core-io-shell`    | 変換を値から値への関数にして入出力を薄い殻へ集める方針                             |
 | `typed-path`            | パスをSingulink.IO.FileSystemの型で持ち型付きの`+`で結合する方針                   |
 
 知識スキルはClaudeが関連するコンテキストを検出すると自動的に参照します。
