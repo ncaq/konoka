@@ -51,6 +51,7 @@ F#開発の知識をカバーします。
 | `analyzer-lint`         | F#アナライザーによるリントの実行・抑制・導入と、FSACの診断の再現                   |
 | `bounded-parallel-task` | 並列の処理を`Parallel.ForEachAsync`で同時実行数を絞り最初の失敗で止める方針        |
 | `cli-argument`          | コマンドライン引数をArguの判別共用体として名前付きのオプションで宣言する方針       |
+| `closed-variant`        | 閉じた種別の集合を判別共用体で表し組み立てる場所の間で共有する方針                 |
 | `discriminated-union`   | 判別共用体のケース名の衝突を`RequireQualifiedAccess`ではなくモジュールで分ける方針 |
 | `dotnet-command`        | dotnetのビルド・テスト・実行とFantomasの整形、NixのNuGetロックの更新               |
 | `fold-state`            | 持ち回る状態を`mutable`ではなく畳み込みの状態として書く方針                        |
