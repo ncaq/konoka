@@ -46,15 +46,16 @@ Claude Codeで以下を実行します。
 
 F#開発の知識をカバーします。
 
-| スキル                | 内容                                                                               |
-| --------------------- | ---------------------------------------------------------------------------------- |
-| `analyzer-lint`       | F#アナライザーによるリントの実行・抑制・導入と、FSACの診断の再現                   |
-| `cli-argument`        | コマンドライン引数をArguの判別共用体として名前付きのオプションで宣言する方針       |
-| `discriminated-union` | 判別共用体のケース名の衝突を`RequireQualifiedAccess`ではなくモジュールで分ける方針 |
-| `dotnet-command`      | dotnetのビルド・テスト・実行とFantomasの整形、NixのNuGetロックの更新               |
-| `json-record`         | JSONをFSharp.SystemTextJsonでレコードとの対応として読み書きする方針                |
-| `parser-combinator`   | 文字列の形の判定と書き換えを正規表現ではなくXParsecで書く方針                      |
-| `typed-path`          | パスをSingulink.IO.FileSystemの型で持ち型付きの`+`で結合する方針                   |
+| スキル                  | 内容                                                                               |
+| ----------------------- | ---------------------------------------------------------------------------------- |
+| `analyzer-lint`         | F#アナライザーによるリントの実行・抑制・導入と、FSACの診断の再現                   |
+| `bounded-parallel-task` | 並列の処理を`Parallel.ForEachAsync`で同時実行数を絞り最初の失敗で止める方針        |
+| `cli-argument`          | コマンドライン引数をArguの判別共用体として名前付きのオプションで宣言する方針       |
+| `discriminated-union`   | 判別共用体のケース名の衝突を`RequireQualifiedAccess`ではなくモジュールで分ける方針 |
+| `dotnet-command`        | dotnetのビルド・テスト・実行とFantomasの整形、NixのNuGetロックの更新               |
+| `json-record`           | JSONをFSharp.SystemTextJsonでレコードとの対応として読み書きする方針                |
+| `parser-combinator`     | 文字列の形の判定と書き換えを正規表現ではなくXParsecで書く方針                      |
+| `typed-path`            | パスをSingulink.IO.FileSystemの型で持ち型付きの`+`で結合する方針                   |
 
 知識スキルはClaudeが関連するコンテキストを検出すると自動的に参照します。
 
