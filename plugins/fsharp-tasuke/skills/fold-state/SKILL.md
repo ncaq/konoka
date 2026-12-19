@@ -100,7 +100,10 @@ let foldSequential
 - 例外のスタックトレース。
   例外を`Result`に受けてから後で`raise`で投げ直すと、
   スタックトレースは投げ直した所から始まり、元の失敗の場所が消えます。
+  後始末をするだけなら、捕まえずに`finally`へ書きます。
   捕まえた所で投げ直すなら`reraise ()`を使います。
+  `task`式のような計算式の`with`の中では`reraise ()`を書けないので、
+  `ExceptionDispatchInfo.Capture(error).Throw()`で投げ直します。
 - `finally`や`use`の後始末が、失敗した時にも走るか。
 - 再帰の深さ。
   末尾再帰でない再帰は、入力の長さの分だけスタックを使います。
