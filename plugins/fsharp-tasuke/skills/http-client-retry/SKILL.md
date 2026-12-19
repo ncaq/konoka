@@ -126,7 +126,10 @@ let getText (pipeline: ResiliencePipeline) (client: HttpClient) (url: Uri) : Tas
   渡さないと、打ち切りの時間が過ぎても処理は止まりません。
 - `HttpClient.Timeout`はクライアントの単位の設定で、既定は100秒です。
   接続が確立しない相手には1回の試行がそこまで止まるので、試行ごとの打ち切りを別に置きます。
-  生成を待つAPIのように長い応答を待つ用途では、`HttpClient.Timeout`の方を延ばします。
+- `HttpClient.Timeout`は、試行ごとの打ち切りより長くしておきます。
+  短いと、試行ごとの打ち切りより先に`HttpClient`が`TaskCanceledException`を送出します。
+  上の`isTransient`はこれを一時的な失敗として扱わないので、やり直されずに失敗します。
+  生成を待つAPIのように長い応答を待つ用途では、両方を延ばします。
 - 待ち時間は設定として受け取ります。テストから0を渡せるようにするためです。
 
 ## `HttpClient`は使い回して応答は破棄する
