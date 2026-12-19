@@ -1,6 +1,6 @@
 ---
 name: dotnet-command
-description: Run dotnet build, test, and run for F# projects with an explicit target and the right argument separator, format F# with fantomas, and regenerate the Nix NuGet lock file after changing package references. Use when running or suggesting dotnet CLI commands, formatting F# code, or changing NuGet dependencies in F# projects.
+description: Run dotnet build, test, and run for F# projects with an explicit target and the right argument separator, format F# with fantomas on the project's .NET SDK, and regenerate the Nix NuGet lock file after changing package references. Use when running or suggesting dotnet CLI commands, formatting F# code, adding fantomas to treefmt or a Nix devShell, or changing NuGet dependencies in F# projects.
 user-invocable: false
 ---
 
@@ -59,9 +59,55 @@ Fantomasの標準のスタイルはレコードの欄やリストの要素を開
 indent_size = unset
 ```
 
-treefmt-nixのfantomasは、
-実行に使う.NET SDKを`programs.fantomas.dotnet-sdk`で受け取ります。
-既定はnixpkgsの既定のSDKなので、プロジェクトが使うSDKを渡して揃えます。
+### NixではFantomasを動かすSDKをプロジェクトに揃える
+
+nixpkgsのfantomasは、起動した時に`PATH`の上で最初に見つかった`dotnet`のSDKで動きます。
+`dotnet`が見つからなければ、nixpkgsの既定のSDKで動きます。
+treefmtを通す場合も、devShellで直接実行する場合も、
+プロジェクトのSDKの`dotnet`が先に見つかるようにします。
+
+- treefmt-nixのfantomasには、プロジェクトのSDKを`programs.fantomas.dotnet-sdk`で渡します。
+  渡したSDKが`PATH`の先頭へ置かれます。
+  渡さないと、nixpkgsの既定のSDKが置かれます。
+- devShellには、fantomasとプロジェクトのSDKの両方を入れます。
+  SDKの`dotnet`が`PATH`にあるので、直接実行するfantomasもプロジェクトのSDKで動きます。
+  overlayでfantomasを作り直す必要はありません。
+
+SDKのパッケージは`let`で1回だけ束縛して、
+パッケージの定義とtreefmtとdevShellと`DOTNET_ROOT`へ同じ束縛を渡します。
+箇所ごとにパッケージを書くと、SDKを上げる時に1箇所を直し忘れても、何も言われずに食い違います。
+以下はflake-partsの`perSystem`のうち、関わる部分だけの例です。
+
+```nix
+let
+  dotnet-sdk = pkgs.dotnet-sdk_10;
+in
+{
+  treefmt.config.programs.fantomas = {
+    enable = true;
+    inherit dotnet-sdk;
+  };
+
+  devShells.default = pkgs.mkShell {
+    buildInputs = [
+      dotnet-sdk
+      pkgs.fantomas
+    ];
+    env.DOTNET_ROOT = "${dotnet-sdk}/share/dotnet";
+  };
+}
+```
+
+揃える目的は、整形の結果を揃えることではなく、Fantomasが起動できることです。
+Fantomasは自身に同梱したコンパイラで構文を解析するので、
+整形の結果を決めるのはFantomasのバージョンと`.editorconfig`で、SDKのバージョンではありません。
+一方でFantomasは、自身が対象にするフレームワークより古いランタイムでは起動できません。
+既定のSDKのままにしておくと、
+nixpkgsのFantomasが対象にするフレームワークが上がった時に、`nix fmt`が起動に失敗します。
+
+devShellの外でfantomasを直接実行すると、
+ホストにある別のSDKの`dotnet`が先に見つかることがあります。
+整形は`nix fmt`かdevShellの中から実行します。
 
 ## NuGetの依存をNixでロックしている場合
 

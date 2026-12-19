@@ -30,6 +30,8 @@ APIの応答を受けるレコードには、
 APIへ送るボディもレコードで組み立てます。
 `System.Net.Http.Json`の`ReadFromJsonAsync`や`PostAsJsonAsync`にも、
 下の`JsonCodec.serializerOptions`を渡します。
+転送の失敗の扱いとやり直しは、
+[fsharp-tasuke:http-client-retry](../http-client-retry/SKILL.md)に従います。
 
 ## 設定は1箇所に置く
 
