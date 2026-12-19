@@ -1,6 +1,6 @@
 # 走査と行の部品の実装
 
-[SKILL.md](./SKILL.md)の`TextParser`と`restOfLine`に続けて、
+[SKILL.md](./SKILL.md)の`TextParser`に続けて、
 文字列の処理を共通に担うモジュールへ置く部品の実装です。
 
 ## 走査
