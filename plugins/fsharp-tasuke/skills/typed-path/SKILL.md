@@ -79,6 +79,13 @@ let resolveFile (path: string) : IAbsoluteFilePath =
     | :? IAbsoluteFilePath as absolute -> absolute
     | :? IRelativeFilePath as relative -> DirectoryPath.GetCurrent() + relative
     | parsed -> invalidArg (nameof path) $"絶対パスとも相対パスとも読めません: %s{parsed.PathDisplay}"
+
+/// 利用者が渡したディレクトリのパスを絶対パスにする。解決のしかたはresolveFileと同じ。
+let resolveDirectory (path: string) : IAbsoluteDirectoryPath =
+    match DirectoryPath.Parse path with
+    | :? IAbsoluteDirectoryPath as absolute -> absolute
+    | :? IRelativeDirectoryPath as relative -> DirectoryPath.GetCurrent() + relative
+    | parsed -> invalidArg (nameof path) $"絶対パスとも相対パスとも読めません: %s{parsed.PathDisplay}"
 ```
 
 ## 名前が決まったファイルは相対パスの定数にする
