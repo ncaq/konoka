@@ -87,9 +87,14 @@ let lineEnd: TextParser<unit> =
         | ValueSome _ -> fail (Message "行末ではありません") reader
 
 /// 1行を読み、行末の改行も読み進める。空行も1行として読む。
+/// `\n`の手前までを1行とするので、行の中に残った`\r`は行の中身として読む。
+/// restOfLineは`\r`でも止まるので、ここでは使わない。
+/// `\r`の位置で何も読み進めずに成功して、繰り返すと同じ位置で止まり続けるためである。
 /// 文書の末尾では失敗するので、繰り返しても同じ位置で止まり続けない。
 let anyLine: TextParser<string> =
-    notFollowedBy eof >>. restOfLine .>> optional (pchar '\n')
+    notFollowedBy eof
+    >>. manyChars (satisfy (fun c -> c <> '\n'))
+    .>> optional (pchar '\n')
 
 /// 次の1行をchooseが受け付けた時だけ読み進めて、chooseの結果を返す。
 /// 受け付けなければ読み進めずに失敗する。
