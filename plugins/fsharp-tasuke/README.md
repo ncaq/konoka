@@ -49,6 +49,7 @@ F#開発の知識をカバーします。
 | スキル                | 内容                                                                               |
 | --------------------- | ---------------------------------------------------------------------------------- |
 | `analyzer-lint`       | F#アナライザーによるリントの実行・抑制・導入と、FSACの診断の再現                   |
+| `cli-argument`        | コマンドライン引数をArguの判別共用体として名前付きのオプションで宣言する方針       |
 | `discriminated-union` | 判別共用体のケース名の衝突を`RequireQualifiedAccess`ではなくモジュールで分ける方針 |
 | `dotnet-command`      | dotnetのビルド・テスト・実行とFantomasの整形、NixのNuGetロックの更新               |
 | `json-record`         | JSONをFSharp.SystemTextJsonでレコードとの対応として読み書きする方針                |
