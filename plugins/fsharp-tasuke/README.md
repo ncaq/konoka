@@ -53,6 +53,7 @@ F#開発の知識をカバーします。
 | `cli-argument`          | コマンドライン引数をArguの判別共用体として名前付きのオプションで宣言する方針       |
 | `discriminated-union`   | 判別共用体のケース名の衝突を`RequireQualifiedAccess`ではなくモジュールで分ける方針 |
 | `dotnet-command`        | dotnetのビルド・テスト・実行とFantomasの整形、NixのNuGetロックの更新               |
+| `fold-state`            | 持ち回る状態を`mutable`ではなく畳み込みの状態として書く方針                        |
 | `json-record`           | JSONをFSharp.SystemTextJsonでレコードとの対応として読み書きする方針                |
 | `parser-combinator`     | 文字列の形の判定と書き換えを正規表現ではなくXParsecで書く方針                      |
 | `typed-path`            | パスをSingulink.IO.FileSystemの型で持ち型付きの`+`で結合する方針                   |
