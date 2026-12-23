@@ -121,8 +121,17 @@ let private unwrap (error: exn) : (exn * string option) list =
             (current, Option.map fst described), Option.bind snd described)
     )
 
-/// 失敗と、その原因を外側から順に並べたもの。
-let causeChain (error: exn) : exn list = unwrap error |> List.map fst
+/// 例外がフィールドに持つ原因。整形に分岐の無い例外の原因も辿れるように、フィールドを直接調べる。
+let private fieldCause (error: exn) : exn option =
+    if FSharpType.IsExceptionRepresentation(error.GetType(), true) then
+        FSharpValue.GetExceptionFields(error, true) |> Array.tryPick tryUnbox<exn>
+    else
+        None
+
+/// 失敗と、その原因を外側から順に並べたもの。スタックトレースを出すのに使う。
+let causeChain (error: exn) : exn list =
+    Some error
+    |> List.unfold (Option.map (fun current -> current, fieldCause current))
 
 /// 利用者に見せる失敗の文面。想定していない失敗が原因に含まれていればNone。
 let describe (error: exn) : string option =
@@ -162,6 +171,9 @@ let main argv =
   原因の文面もスタックトレースも出ないまま、外側の文面だけが利用者に出ます。
   `exn`は開いた型なので、ワイルドカードの分岐は無くせません。
   1つにまとめておけば、分岐を書き忘れた例外は、想定していない例外として`None`の側へ落ちます。
+- スタックトレースを出すための`causeChain`は、整形の分岐を通さずに、例外のフィールドから原因を辿ります。
+  整形の分岐から原因を取り出すと、分岐を書き忘れた例外の先で連なりが途切れて、
+  原因の型も送出された場所も出なくなります。
 - 原因の連なりに文面にできない例外が1つでもあれば、全体を`None`にします。
   原因の`Message`で埋めて1行にすると、
   処理の中のバグを包んだ時に、スタックトレースを出さずに終わってしまいます。
