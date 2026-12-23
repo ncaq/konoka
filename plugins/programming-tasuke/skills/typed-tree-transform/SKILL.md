@@ -1,6 +1,6 @@
 ---
 name: typed-tree-transform
-description: Read documents and structured data into a typed tree, transform the tree, and render it once at the end, instead of rewriting strings, DOM nodes, or rendered output in stages. Use when writing a program that converts or generates HTML, Markdown, XML, configuration, or code, when concatenating rendered fragments, or when rewriting text with regular expressions or line-by-line state machines. One-off command-line transformations of JSON or YAML belong to `prefer-jq` and `prefer-yq` instead.
+description: Read documents and structured data into a typed tree, transform the tree, and render it once at the end, instead of rewriting strings, DOM nodes, or rendered output in stages. Use when writing a program that converts or generates HTML, Markdown, XML, configuration, or code, when concatenating rendered fragments, or when rewriting text with regular expressions or line-by-line state machines. Reading or transforming JSON, YAML, XML, TOML, or CSV that can be done entirely on the command line belongs to `prefer-jq` and `prefer-yq` instead.
 user-invocable: false
 ---
 
