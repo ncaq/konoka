@@ -177,7 +177,7 @@ let main argv =
 
 漏れは、テストで止めます。
 最上位まで届く例外の見本と文面の表を持って、
-アセンブリに宣言された例外が全て表に載っていることを確かめます。
+アセンブリに公開で宣言された例外が全て表に載っていることを確かめます。
 
 ```fsharp
 let private cache = fakeFile "cache/index.json"
@@ -203,10 +203,10 @@ let ``想定していない原因を持つ例外は文面にしない`` () =
     Assert.Equal(None, FailureReport.describe (Build.BuildFailed("目次", NullReferenceException())))
 
 [<Fact>]
-let ``モジュールの外へ出る例外は全て見本を持つ`` () =
+let ``公開の例外は全て見本を持つ`` () =
     let declared =
         typeof<Cache.CacheMissing>.Assembly.GetTypes()
-        // privateの例外はモジュールの外へ出ないので除く。
+        // privateの例外はモジュールの外へ出ないので除く。internalの例外も除かれる。
         |> Array.filter (fun declaredType ->
             declaredType.IsVisible && FSharpType.IsExceptionRepresentation declaredType)
         |> Array.map _.FullName
@@ -223,6 +223,14 @@ let ``モジュールの外へ出る例外は全て見本を持つ`` () =
 見本を足しても、整形に分岐を足していなければ、文面を確かめるテストが落ちます。
 ライブラリの例外は足し忘れを検出できないので、整形に分岐を足す時に見本も足します。
 `fakeFile`は[fsharp-tasuke:typed-path](../typed-path/SKILL.md)のテストの節にあります。
+
+見本を持つことを確かめるテストが調べる範囲には、以下の限りがあります。
+
+- `IsVisible`は、`internal`の例外と、`internal`のモジュールの中の例外も除きます。
+  既定のコンパイルでは、`private`の例外と`internal`の例外をリフレクションで区別できません。
+  最上位まで届く例外は、`internal`にせずに公開のまま宣言します。
+- 調べるのは、`Cache.CacheMissing`を宣言したアセンブリだけです。
+  例外を複数のプロジェクトで宣言している時は、それぞれのアセンブリの型を全て並べて調べます。
 
 ### `Message`を上書きする場合
 
