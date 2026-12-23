@@ -108,6 +108,23 @@ home-managerの切り替えが既存のファイルとの衝突で止まりま�
 `<プラグイン名>@skills-dir`や`<プラグイン名>@konoka`という指定は、
 このモジュールが読み込ませるプラグインには効きません。
 
+同じ名前のプラグインをマーケットプレイスからもインストールしている場合は、
+`<プラグイン名>@inline`を`false`にすると、代わりにマーケットプレイス版が読み込まれます。
+プラグインそのものを無効にするには、`<プラグイン名>@konoka`も`false`にしてください。
+
+```nix
+{
+  programs.claude-code.settings.enabledPlugins = {
+    "commit@inline" = false;
+    "commit@konoka" = false;
+  };
+}
+```
+
+他のプラグインから依存されているプラグインを無効にすると、依存している側のプラグインも無効になります。
+例えば`nix-tasuke`を無効にすると、
+`nix-tasuke`に依存する`research`と、`research`に依存する`kyosei`も無効になります。
+
 #### 自分のプラグインを足す
 
 konoka以外のプラグインは、`programs.claude-code.plugins`で足してください。
