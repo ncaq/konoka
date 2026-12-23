@@ -1,0 +1,124 @@
+---
+name: typed-tree-transform
+description: Read documents and structured data into a typed tree, transform the tree, and render it once at the end, instead of rewriting strings, DOM nodes, or rendered output in stages. Use when converting or generating HTML, Markdown, XML, configuration, or code, when concatenating rendered fragments, or when rewriting text with regular expressions or line-by-line state machines.
+user-invocable: false
+---
+
+# 文字列やDOMのまま加工せず、型のある木へ読んで書き換える
+
+文書や構造化データを変換する時は、
+文字列やDOMを段階的に書き換えたり、
+書き出した文字列を読み直して加工したりせず、
+型のある木へ読んでから書き換え、
+最後に1回だけ書き出してください。
+
+文字列のまま加工すると、
+節の切れ目や脚注のラベルのように構造として分かっていたものを、
+表記から推し量り直すことになります。
+断片を文字列で連結すると、
+ラベルやidの重なりのような全体でしか決まらない不変条件が、
+連結の中に隠れて壊れます。
+型のある木の上の変換なら、正しさを型とテストで守れます。
+
+## 形
+
+- 入力は、既存のパーサやASTライブラリで読める形式ならそれを使います。
+  自前のパーサは、形式の境界条件で間違えやすいためです。
+- 木の型も、既存のライブラリの木で足りるならそれを使います。
+  自前で木を定義するのは、変換に要る形が既存の木と合わない時だけにします。
+- 変換は木の上の純粋な関数として書き、書き出しは最後の1回だけにします。
+- 断片を合成する時は、文字列ではなく木を繋ぎます。
+- 境界を越えて値を渡す必要がある時は、書き出した文字列ではなく、型の値をシリアライズして渡します。
+  受け取った側が、表記から構造を推し量り直さずに済むためです。
+
+## 型は段階的に付ける
+
+最初から全体を専用の型へ読もうとしないでください。
+まず汎用の木へ読み、形が安定していて変換が要る部分だけを専用の型へ読みます。
+全体を専用の型にすると、入力の形が少し揺れただけで全体が読めなくなるためです。
+
+書き戻すだけの値は、数値や日付へ無理に解釈しません。
+解釈しても書き戻すだけなら、表記の揺れを相手にする負担だけが増えます。
+
+未知の項目を保つ必要がある形式では、
+専用の型へ読む時に未知の項目を落とさないようにします。
+専用の型に汎用の木のままの残りを持たせるなどして、書き出す時に戻せる形にしてください。
+
+## 読み切れなかった部分
+
+専用の型で読み切れなかった部分は、
+中身を黙って落とさず、理由を添えて汎用の木のまま残し、報告してください。
+全体を失敗させることもしません。
+黙って落とすと生成物から内容が消えたことに気付けず、
+全体を失敗させると読めた部分まで使えなくなるためです。
+
+汎用のまま残すのが正常な場合と、
+専用の型で読もうとして失敗した場合は区別し、
+後者だけを報告します。
+型を緩めるか、汎用のままにするかを決める材料になります。
+
+木で表せない書き方が要る場合は、
+文字列のまま持つケースを型の上に明示的に置きます。
+そこだけ検証が効かなくなるので、
+置き場所を見えるように限定してください。
+
+## 全体でしか決まらない不変条件
+
+脚注のラベル、見出しの深さ、idの重なりのように全体でしか決まらないものは、
+断片ごとに決めず、木を繋ぐ段で決めます。
+断片ごとに文字列で作ると衝突しますが、
+繋いでから1回で振り直せば衝突しません。
+
+## 例
+
+TypeScriptで書いた、Markdownの記事を扱う型の例です。
+他の言語や形式でも同じ形になります。
+
+```typescript
+type Inline =
+  | { kind: "text"; value: string }
+  | { kind: "link"; url: string; children: Inline[] }
+  | { kind: "footnoteReference"; label: string };
+
+// 汎用の木です。どの節もまずこの形へ読みます。
+type Block =
+  | { kind: "heading"; depth: number; children: Inline[] }
+  | { kind: "paragraph"; children: Inline[] }
+  // 木で表せない書き方を、書き出す文字列のまま持つ逃げ道です。
+  | { kind: "raw"; markdown: string };
+
+type Section =
+  // 専用の型で読めた節です。値は書き戻すだけなので解釈しません。
+  | { kind: "profile"; name: string; fields: Map<string, Inline[]> }
+  // 汎用のまま残すのが正常な節です。
+  | { kind: "generic"; blocks: Block[] }
+  // 専用の型で読もうとして失敗した節です。理由を添えて汎用のまま残します。
+  | { kind: "unreadable"; reason: string; blocks: Block[] };
+
+type Article = { title: string; sections: Section[] };
+
+// 節の選別は木の書き換えです。文字列には触れません。
+function dropSections(article: Article, drop: (section: Section) => boolean): Article {
+  return { ...article, sections: article.sections.filter((section) => !drop(section)) };
+}
+
+// 報告するのは、読もうとして失敗した節だけです。
+function unreadableReasons(article: Article): string[] {
+  return article.sections.flatMap((section) =>
+    section.kind === "unreadable" ? [section.reason] : [],
+  );
+}
+```
+
+Markdownへの書き出しは、`Article`を受け取る関数を1つだけ用意して、最後に呼びます。
+複数の記事を1つにまとめる時は、書き出した文字列ではなく`Article`を繋ぎ、
+脚注のラベルはその段で通し番号へ振り直します。
+
+## 対象外
+
+- コメントや整形を保つことが要件の、人間が編集するファイル。
+  書き出しで整形が正規化されるため、コメントを保持する道具や書式を保つ構文木を使います。
+- 1回だけの切り出しや形の判定。
+  パーサや`jq`や`yq`で足ります。
+- 入力が巨大で、流れのまま処理する必要がある場合。
+  木を全部持つ形はメモリの面で不利になります。
