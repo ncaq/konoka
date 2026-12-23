@@ -20,18 +20,19 @@ F#で何かを読んで変換して書き出す処理は、
 変換は読んだ中身を受け取る形にします。
 
 ```fsharp
-/// 変換。読んだ中身を受け取って、値を返す。
-let titles (markdown: string) : string list =
-    markdown.Split '\n'
-    |> Array.filter (fun line -> line.StartsWith("# ", StringComparison.Ordinal))
-    |> Array.map (fun line -> line.Substring 2)
+/// 変換。1行に1つずつ名前を書いた中身を受け取って、空の行を除いて並べ替えた名前を返す。
+let sortedNames (text: string) : string list =
+    text.Split '\n'
+    |> Array.map _.Trim()
+    |> Array.filter (fun name -> name <> "")
+    |> Array.sort
     |> List.ofArray
 
 /// 殻。読んで、変換して、書く。
-let writeTitles (input: IAbsoluteFilePath) (output: IAbsoluteFilePath) : Task<unit> =
+let writeSortedNames (input: IAbsoluteFilePath) (output: IAbsoluteFilePath) : Task<unit> =
     task {
-        let! markdown = File.ReadAllTextAsync input.PathExport
-        do! File.WriteAllLinesAsync(output.PathExport, titles markdown)
+        let! text = File.ReadAllTextAsync input.PathExport
+        do! File.WriteAllLinesAsync(output.PathExport, sortedNames text)
     }
 ```
 
