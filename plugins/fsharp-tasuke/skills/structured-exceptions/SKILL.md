@@ -93,9 +93,22 @@ exception UnknownReferences of failures: (IAbsoluteFilePath * string list) list
 ```fsharp
 module MyApp.FailureReport
 
-/// 原因を持たない失敗の文面。自前の例外でなければNone。
+/// 原因を持つ失敗の原因。原因を持たない失敗ならNone。
+let private tryCause (error: exn) : exn option =
+    match error with
+    | Build.BuildFailed(cause = cause) -> Some cause
+    | _ -> None
+
+/// 失敗と、その原因を外側から順に並べたもの。
+/// 原因はInnerExceptionに入らないので、ここでほどく。
+let causeChain (error: exn) : exn list =
+    Some error
+    |> List.unfold (Option.map (fun current -> current, tryCause current))
+
+/// 連なりの中の1つの失敗の文面。自前の例外でなければNone。
 let private describeOne (error: exn) : string option =
     match error with
+    | Build.BuildFailed(target = target) -> Some target
     | Cache.CacheMissing(path = path) -> Some $"%s{path.PathDisplay}がありません。`my-app fetch`で取得してください。"
     | Index.EntriesNotFound(page = page) -> Some $"%s{page}から項目を1件も読み取れませんでした。ページの形が変わっていないかを確かめてください。"
     | Link.UnknownReferences(failures = failures) ->
@@ -107,14 +120,14 @@ let private describeOne (error: exn) : string option =
         |> Some
     | _ -> None
 
-/// 利用者に見せる失敗の文面。自前の例外でなければNone。
+/// 利用者に見せる失敗の文面。自前の例外ではないものが原因に含まれていればNone。
 let describe (error: exn) : string option =
-    match error with
-    | Build.BuildFailed(target = target; cause = cause) ->
-        // 原因はInnerExceptionに入らないので、ここで原因の文面を取り出す。
-        let reason = describeOne cause |> Option.defaultValue cause.Message
-        Some $"%s{target}: %s{reason}"
-    | error -> describeOne error
+    let parts = causeChain error |> List.map describeOne
+
+    if List.forall Option.isSome parts then
+        Some(parts |> List.choose id |> String.concat ": ")
+    else
+        None
 ```
 
 ```fsharp
@@ -129,14 +142,19 @@ let main argv =
             1
         | None ->
             // 想定していない失敗は、原因を追えるようにスタックトレースごと出す。
-            eprintfn $"%O{error}"
+            // 包んだ例外の表示には原因のスタックトレースが含まれないので、原因も出す。
+            FailureReport.causeChain error |> List.iter (fun cause -> eprintfn $"%O{cause}")
             1
 ```
 
 - 入口やサブコマンドが複数あっても、整形の関数は1つを共有します。
   入口ごとに`with`の分岐を並べると、片方にだけ足した例外がもう片方で漏れます。
 - 原因の例外をフィールドに持つ例外を送出しても、`InnerException`は設定されません。
-  上の`BuildFailed`のように、整形の側が原因の文面を取り出します。
+  上の`causeChain`のように、整形の側が原因を外側から順にほどいて、1つずつ文面にします。
+  原因を持つ例外が入れ子になっていても、同じ形で文面になります。
+- 原因の連なりに文面にできない例外が1つでもあれば、全体を`None`にします。
+  原因の`Message`で埋めて1行にすると、
+  処理の中のバグを包んだ時に、スタックトレースを出さずに終わってしまいます。
 - 自前の例外ではないものは`None`にして、入口がスタックトレースごと出します。
   想定していない例外はバグなので、理由の1行だけにすると原因を追えなくなります。
 - 整形のモジュールに`Failure`という名前は付けません。
@@ -165,7 +183,8 @@ let private samples: (exn * string) list =
     [ Cache.CacheMissing cache, $"%s{cache.PathDisplay}がありません。`my-app fetch`で取得してください。"
       Index.EntriesNotFound "一覧", "一覧から項目を1件も読み取れませんでした。ページの形が変わっていないかを確かめてください。"
       Link.UnknownReferences [ cache, [ "a"; "b" ] ], $"%s{cache.PathDisplay}: 実在しない名前を参照しています: a, b"
-      Build.BuildFailed("目次", Index.EntriesNotFound "一覧"), "目次: 一覧から項目を1件も読み取れませんでした。ページの形が変わっていないかを確かめてください。" ]
+      Build.BuildFailed("全体", Build.BuildFailed("目次", Index.EntriesNotFound "一覧")),
+      "全体: 目次: 一覧から項目を1件も読み取れませんでした。ページの形が変わっていないかを確かめてください。" ]
 
 [<Fact>]
 let ``見本の例外は決めた文面になる`` () =
@@ -173,6 +192,10 @@ let ``見本の例外は決めた文面になる`` () =
         samples |> List.map (fun (_, expected) -> Some expected),
         samples |> List.map (fun (error, _) -> FailureReport.describe error)
     )
+
+[<Fact>]
+let ``想定していない原因を持つ例外は文面にしない`` () =
+    Assert.Equal(None, FailureReport.describe (Build.BuildFailed("目次", NullReferenceException())))
 
 [<Fact>]
 let ``モジュールの外へ出る例外は全て見本を持つ`` () =
