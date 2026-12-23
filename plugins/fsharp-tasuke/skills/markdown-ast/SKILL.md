@@ -89,6 +89,8 @@ Markdigはどんな文字列も失敗せずに読みます。
   何も指さないリンクを誤りにするのか読み飛ばすのかを、使う所で決めます。
 - `UsePreciseSourceLocation`を入れないと、インラインのノードの`Span`は正しい位置を持ちません。
   位置を使う処理は、位置を記録する設定で読んだ木だけに書きます。
+- 脚注の拡張を入れると、本文から参照されていない脚注は木に残りません。
+  その中のリンクは拾われず、書き換えの対象にもなりません。
 
 自前の解釈をMarkdigへ置き換えるときは、拾う集合が変わります。
 コードの中の記法は拾われなくなり、参照先を別の行で定義するリンクは拾われるようになります。
@@ -105,29 +107,63 @@ Markdigはどんな文字列も失敗せずに読みます。
 書き換えたい所の他にも差分が出て、人が書いた文書の書き方を壊します。
 
 ```fsharp
-/// リンクの参照先を書き換える。元の文字列のうち、参照先の範囲だけを差し替える。
+/// 参照先をMarkdownの表記にする。
+/// そのまま書いて同じ参照先として読み直せるならそのまま書き、
+/// 空白や括弧を含むなどで読み直せなければ、山括弧で囲んでエスケープする。
+/// 改行を含む参照先のように、どちらの表記でも書けなければArgumentExceptionを送出する。
+let private formatUrl (url: string) : string =
+    let readsBack (notation: string) : bool =
+        Markdown.Parse($"[x](%s{notation})", pipeline).Descendants<LinkInline>()
+        |> Seq.tryExactlyOne
+        |> Option.exists (fun link -> link.Url = url)
+
+    let escaped =
+        url.Replace("&", "&amp;").Replace("\\", "\\\\").Replace("<", "\\<").Replace(">", "\\>")
+
+    [ url; $"<%s{escaped}>" ]
+    |> List.tryFind readsBack
+    |> Option.defaultWith (fun () -> invalidArg (nameof url) $"参照先として書けません: %s{url}")
+
+/// リンクと画像の参照先を書き換える。元の文字列のうち、書き換わる参照先の範囲だけを差し替える。
+/// rewriteには、エスケープや山括弧を解いた後の参照先を渡す。
+/// 対象はLinkInlineだけで、`<https://example.com>`の形のリンクは書き換えない。
 let rewriteUrls (rewrite: string -> string) (markdown: string) : string =
-    let spans =
+    let replacements =
         Markdown.Parse(markdown, pipeline).Descendants<LinkInline>()
-        |> Seq.map _.UrlSpan
         // 参照先が空のリンクは、差し替える範囲を持たない。
-        |> Seq.filter (fun span -> not span.IsEmpty)
+        |> Seq.filter (fun link -> not link.UrlSpan.IsEmpty)
         // 参照先を別の行で定義するリンクは定義の側の範囲を持つので、
         // 同じ定義を指すリンクの数だけ同じ範囲が現れる。
-        |> Seq.distinct
-        |> Seq.sortBy _.Start
+        |> Seq.distinctBy _.UrlSpan
+        |> Seq.choose (fun link ->
+            let rewritten = rewrite link.Url
+            // 変わらない参照先は、元の表記のまま残す。
+            if rewritten = link.Url then
+                None
+            else
+                Some(link.UrlSpan, formatUrl rewritten))
+        |> Seq.sortBy (fun (span, _) -> span.Start)
         |> List.ofSeq
 
-    let folder (pieces: string list, position: int) (span: SourceSpan) =
+    let folder (pieces: string list, position: int) (span: SourceSpan, notation: string) =
         let before = markdown.Substring(position, span.Start - position)
-        let url = markdown.Substring(span.Start, span.Length)
-        rewrite url :: before :: pieces, span.End + 1
+        notation :: before :: pieces, span.End + 1
 
-    let pieces, position = List.fold folder ([], 0) spans
+    let pieces, position = List.fold folder ([], 0) replacements
     markdown.Substring position :: pieces |> List.rev |> String.concat ""
 ```
 
 `Span`の`End`は範囲の最後の文字の位置で、範囲の次の位置ではありません。
+
+`UrlSpan`の範囲にあるのは、書かれたままの表記です。
+`[表示名](<a b.md>)`の山括弧も、バックスラッシュのエスケープも、`&amp;`のような文字参照も含みます。
+`Url`はそれらを解いた後の値なので、判定や組み立てには`Url`を使い、
+書き戻す時に表記へ直します。
+範囲の文字列をそのまま加工して書き戻すと、
+山括弧の外へ文字を足してリンクでなくしたり、エスケープの途中を書き換えたりします。
+
+書き戻す表記は、読み直して同じ参照先になることで確かめます。
+空白を含む参照先や、括弧の対応が取れていない参照先は、そのまま書くとリンクとして読まれません。
 
 ## テスト
 
