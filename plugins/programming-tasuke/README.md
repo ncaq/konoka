@@ -13,6 +13,7 @@ General-purpose programming guidance for AI coding assistants.
 - HTTPのステータスの判定
 - テスト方針
 - 設定を足す基準
+- 入れないと決めた対策の残し方
 - `.gitignore`の生成
 - 固定したリビジョンの更新
 - JSONやYAMLの処理
@@ -55,6 +56,7 @@ Claudeが関連するコンテキストを検出すると自動的に参照す�
 | ------------------------ | -------------------------------------------------------------------------------------- |
 | `command`                | `cat`, `find`, `grep`, `head`, `tail`の代替の推奨とコマンド出力の切り出しと`rm`の禁止  |
 | `comparison-operator`    | 比較は`<`や`<=`を優先し、左から右へ値が大きくなるように書く                            |
+| `explain-omission`       | 入れないと決めた対策は、PRの後にも残すか、どこへ残すか、何を条件に見直すかを決める     |
 | `explain-setting`        | 環境変数や設定のフラグは、何を解決するのかを説明できるものだけを足す                   |
 | `generate-gitignore`     | `.gitignore`は手で書かずに`gh repo gitignore view`で生成して、コマンドをコメントに残す |
 | `github`                 | GitHubの情報取得・操作で直接URLを叩かずMCPや`gh` CLIを推奨                             |
