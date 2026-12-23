@@ -7,7 +7,6 @@
 {
   lib,
   pkgs,
-  options,
   config,
   ...
 }:
@@ -88,11 +87,24 @@ in
       ];
     }
     (lib.mkIf cfg.claude-code.enable {
-      # 属性セット型が推奨の新しいhome-managerと、
-      # リスト型のみを受け付ける古いhome-managerの両方に対応するため、
-      # 属性セットのまま受理されるかをオプションの型に問い合わせて渡す形式を決める。
-      programs.claude-code.plugins =
-        if options.programs.claude-code.plugins.type.check plugins then plugins else lib.attrValues plugins;
+      # プラグインは`programs.claude-code.plugins`へ渡さずに、
+      # `CLAUDE_CODE_PLUGIN_DIRS`でセッションへ読み込ませる。
+      # `programs.claude-code.plugins`はプラグインを`~/.claude/skills/`へ置くが、
+      # そこに置いたプラグインは、同じ名前のマーケットプレイス版がインストールされていると読み込まれない。
+      # マーケットプレイス版は、他のプラグインから依存されていると、
+      # 利用者が頼まなくてもプロジェクトごとにインストールされることがある。
+      # `CLAUDE_CODE_PLUGIN_DIRS`のプラグインは`--plugin-dir`で渡したものと同じ扱いになり、
+      # 同じ名前のマーケットプレイス版より優先されて、他のプラグインの依存の宣言も満たす。
+      # 両方へ渡すと`~/.claude/skills/`の側が全て読み込めなかったプラグインとして表示されるので、
+      # `programs.claude-code.plugins`へは渡さない。
+      # シェルの環境変数ではなく設定の`env`に書くのは、
+      # ログインし直さなくても、どこから起動したClaude Codeにも届くようにするため。
+      # 文字列の定義は他の定義とマージできないので、
+      # 利用者が同じ環境変数を自分でも定義すると評価がエラーになる。
+      # 利用者自身のプラグインは`programs.claude-code.plugins`で足してもらう。
+      programs.claude-code.settings.env.CLAUDE_CODE_PLUGIN_DIRS = lib.concatMapStringsSep ":" (
+        plugin: "${plugin}"
+      ) (lib.attrValues plugins);
     })
     (lib.mkIf cfg.opencode.enable {
       programs.opencode = {
