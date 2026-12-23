@@ -77,9 +77,15 @@ hookのみで構成されるプラグイン(rm-to-trashなど)はOpenCodeでは�
 
 `settings.json`を手で書いたり`/config`で書き換えたりしている場合は、
 home-managerの切り替えが既存のファイルとの衝突で止まります。
+`home-manager switch -b backup`や`home-manager.backupFileExtension`などで退避を設定している場合は、
+切り替えは止まらずに、既存の`settings.json`が退避されます。
+退避された`settings.json`にだけ書いてある`permissions`や`hooks`は、効かなくなります。
 以下のどちらかで対処してください。
 
-- 既存の設定を`programs.claude-code.settings`へ移します。
+- 既存の設定を`programs.claude-code.settings`へ移して、
+  元の`~/.claude/settings.json`を消すか退避します。
+  設定を全て移しても、生成される`settings.json`は元のファイルと同じ内容にはならないので、
+  元のファイルを残したままでは衝突します。
   `settings.json`は読み取り専用になり、Claude Codeからは書き換えられなくなります。
 - `programs.claude-code.mutableSettings = true`にします。
   宣言した値が、切り替えのたびに既存の`settings.json`へマージされます。
