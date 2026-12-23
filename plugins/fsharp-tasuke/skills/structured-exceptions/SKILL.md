@@ -129,7 +129,8 @@ let describe (error: exn) : string option =
     let parts = unwrap error |> List.map snd
 
     if List.forall Option.isSome parts then
-        Some(parts |> List.choose id |> String.concat ": ")
+        // 原因の文面が複数行でも、どの行までが原因なのかが分かるように、改行してつなぐ。
+        Some(parts |> List.choose id |> String.concat ":\n")
     else
         None
 ```
@@ -196,7 +197,7 @@ let private samples: (exn * string) list =
       Index.EntriesNotFound "一覧", "一覧から項目を1件も読み取れませんでした。ページの形が変わっていないかを確かめてください。"
       Link.UnknownReferences [ cache, [ "a"; "b" ] ], $"%s{cache.PathDisplay}: 実在しない名前を参照しています: a, b"
       Build.BuildFailed("全体", Build.BuildFailed("目次", Index.EntriesNotFound "一覧")),
-      "全体: 目次: 一覧から項目を1件も読み取れませんでした。ページの形が変わっていないかを確かめてください。"
+      "全体:\n目次:\n一覧から項目を1件も読み取れませんでした。ページの形が変わっていないかを確かめてください。"
       HttpRequestException "接続を拒否されました", "通信に失敗しました。接続を確かめてください: 接続を拒否されました" ]
 
 [<Fact>]
