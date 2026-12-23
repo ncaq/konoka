@@ -1,6 +1,6 @@
 ---
 name: explain-omission
-description: When you decline a review suggestion or deliberately leave out a countermeasure, validation, or safeguard, decide at that moment whether the decision must outlive the pull request, where to record it, and which observable condition should trigger revisiting it. Record decisions that look like defects or risks from the code alone, with the rejected measure, the reason, the premises, the cost of the measure, and the revisit condition; keep matters of taste in the review thread only. Use when declining a review comment, choosing not to add a defense or hardening, accepting a known limitation, or editing code that carries such a recorded decision.
+description: When you decline a review suggestion or deliberately leave out a countermeasure, validation, or safeguard, decide at that moment whether the decision must outlive the pull request, where to record it, and which observable condition should trigger revisiting it. Record decisions that look like defects or risks from the code alone, with the rejected measure, the reason, the premises, the cost of the measure, and the revisit condition; keep matters of taste in the review thread only. Record a declined security countermeasure only in the commit message, never in code comments or repository documents, so that the record cannot suppress later review findings. Use when declining a review comment, choosing not to add a defense or hardening, accepting a known limitation, or editing code that carries such a recorded decision.
 user-invocable: false
 ---
 
@@ -82,6 +82,9 @@ const duplicates = findDuplicatesByBruteForce(entries);
 issueに残すのは、見直すこと自体を追跡したい場合だけにします。
 閉じたissueは、コードを読む人の目に触れないためです。
 
+セキュリティの対策を見送る判断だけは、置き場所が違います。
+次の節に従います。
+
 ## セキュリティの対策を見送る場合
 
 セキュリティの対策を見送ってよいのは、前提が成り立つ間は悪用できない場合だけです。
@@ -89,20 +92,30 @@ issueに残すのは、見直すこと自体を追跡したい場合だけにし
 
 見送る判断は、必ず残します。
 前提が崩れたときに、危険な側へ倒れるためです。
+
+残す場所は、見送りを含むコミットのコミットメッセージだけにします。
+コードのコメントにも、リポジトリの文書にも書きません。
+許容すると明記された制約は、レビューする人もAIも指摘を控えます。
+悪用できないという判定が誤っていた場合に、コメントに書いた記録がその誤りへの指摘まで止めるためです。
+コミットメッセージに書いておけば、レビューのたびに判定が確かめ直されて、
+見送った経緯は`git log`や`git blame`から辿れます。
+コードを変えずに指摘への対応だけを見送る場合は、PRのスレッドへの返信に同じ内容を書きます。
+
 悪用できないことが前提なので、公開されているリポジトリでも、記録はそのまま書きます。
 対策が無いことを隠しても、安全にはなりません。
 
 入力がどこから来るのかと、成果物がどこまで配られるのかを、前提として必ず書きます。
 見直す条件も、この2つが変わるときの形で書きます。
 
-```typescript
-// 読み込んだ文書の中の指示を取り除く処理は入れていません。
-// 文書はこのリポジトリにコミットされたものだけで、レビューを通っています。
-// 生成した結果を使うのも、このリポジトリの開発者だけです。
-// 取り除く処理を入れると、指示の書き方を説明する正当な文書まで削られます。
-// 実行時に外部から取得した文書を読むようになったときと、
-// 生成した結果を開発者以外へ配るようになったときは、この判断を見直してください。
-const prompt = buildPrompt(await readDocuments(documentDirectory));
+```text
+feat: リポジトリの文書からプロンプトを組み立てます
+
+読み込んだ文書の中の指示を取り除く処理は入れません。
+文書はこのリポジトリにコミットされたものだけで、レビューを通っています。
+生成した結果を使うのも、このリポジトリの開発者だけです。
+取り除く処理を入れると、指示の書き方を説明する正当な文書まで削られます。
+実行時に外部から取得した文書を読むようになったときと、
+生成した結果を開発者以外へ配るようになったときは、この判断を見直します。
 ```
 
 ## 記録のあるコードを変えるとき
@@ -111,8 +124,10 @@ const prompt = buildPrompt(await readDocuments(documentDirectory));
 見直す条件に当たる変更をするときは、対策を入れるか、記録を今の前提に書き直します。
 対策を入れたときは、見送りの記録を消します。
 
-セキュリティの対策を見送った記録では、見直す条件に当たる変更をするなら、対策を入れます。
-前提が崩れたまま記録だけを書き直すと、悪用できる経路が開いたうえに、
-書き直した記録がレビューの指摘まで止めるためです。
+セキュリティの対策を見送った記録は、コードのそばにはありません。
+入力の経路や成果物を配る範囲を変えるときは、
+`git log`や`git blame`で、そのコードに見送りの記録が無いかを確かめます。
+記録があって、変更が見直す条件に当たるなら、対策を入れます。
+前提が崩れたまま見送りを続けると、悪用できる経路が開くためです。
 新しい前提でも悪用できないと説明できる場合に限り、見送りを続けられます。
-その場合は、説明を記録に書いて、見送りを続けてよいかをユーザに決めてもらいます。
+その場合は、説明を新しいコミットメッセージに書いて、見送りを続けてよいかをユーザに決めてもらいます。
