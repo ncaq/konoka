@@ -68,6 +68,25 @@ hookのみで構成されるプラグイン(rm-to-trashなど)はOpenCodeでは�
 `programs.claude-code`や`programs.opencode`自体の有効化や設定は、
 通常通りhome-manager側で行ってください。
 
+#### `settings.json`の管理
+
+`konoka.claude-code.enable`を有効にすると、
+`programs.claude-code.settings`に値が入るので、
+`~/.claude/settings.json`がhome-managerの管理下に入ります。
+`programs.claude-code.settings`を既に使っている場合は、何も変わりません。
+
+`settings.json`を手で書いたり`/config`で書き換えたりしている場合は、
+home-managerの切り替えが既存のファイルとの衝突で止まります。
+以下のどちらかで対処してください。
+
+- 既存の設定を`programs.claude-code.settings`へ移します。
+  `settings.json`は読み取り専用になり、Claude Codeからは書き換えられなくなります。
+- `programs.claude-code.mutableSettings = true`にします。
+  宣言した値が、切り替えのたびに既存の`settings.json`へマージされます。
+  宣言をやめた値はファイルに残るので、
+  `konoka.claude-code.enable`を無効にした後は、
+  `settings.json`から`CLAUDE_CODE_PLUGIN_DIRS`を手で消してください。
+
 ## Development
 
 ### Setup
