@@ -61,6 +61,7 @@ F#開発の知識をカバーします。
 | `markdown-ast`          | Markdownのリンクや見出しを文字列の操作ではなくMarkdigの構文木から読む方針          |
 | `parser-combinator`     | 文字列の形の判定と書き換えを正規表現ではなくXParsecで書く方針                      |
 | `pure-core-io-shell`    | 変換を値から値への関数にして入出力を薄い殻へ集める方針                             |
+| `structured-exceptions` | 失敗を名前付きフィールドの例外で表し文面を最上位の1箇所で整形する方針              |
 | `typed-path`            | パスをSingulink.IO.FileSystemの型で持ち型付きの`+`で結合する方針                   |
 | `yaml-record`           | YAMLをYamlDotNetでレコードとの対応として読み必須の項目を自分で確かめる方針         |
 
