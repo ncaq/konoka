@@ -141,18 +141,29 @@ CliWrapは既定で、0以外の終了コードを`CommandExecutionException`と
 
 ```fsharp
 /// コマンドを起動して、標準出力の行を出た順に渡す。
-let runLines (command: string) (arguments: string list) (handle: string -> unit) : Task<unit> =
+/// 0以外で終了したらCommandExecutionExceptionを、
+/// cancellationTokenで打ち切られたらOperationCanceledExceptionを送出する。
+let runLines
+    (cancellationToken: CancellationToken)
+    (command: string)
+    (arguments: string list)
+    (handle: string -> unit)
+    : Task<unit> =
     task {
         let! _ =
             Cli
                 .Wrap(command)
                 .WithArguments(arguments)
                 .WithStandardOutputPipe(PipeTarget.ToDelegate(fun (line: string) -> handle line))
-                .ExecuteAsync()
+                .ExecuteAsync(cancellationToken)
 
         return ()
     }
 ```
+
+長く動くコマンドは、掛かる時間が呼び出しごとに違います。
+打ち切り時間を関数の中に固定せずに、`CancellationToken`を引数で受けて、
+待つ時間を呼び出し元に決めさせます。
 
 標準入力へ渡す内容は、`WithStandardInputPipe(PipeSource.FromString text)`で渡します。
 一時ファイルへ書いてからシェルのリダイレクトで読ませる必要はありません。
