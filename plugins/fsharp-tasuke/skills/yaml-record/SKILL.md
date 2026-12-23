@@ -79,6 +79,8 @@ YamlDotNetが返すレコードは、F#の型が約束することを満たし�
 - 書かれていない項目は失敗にならず、`string`や配列の欄は`null`のまま返ります。
   `WithEnforceNullability`を付けても、書かれていない項目は検出されません。
   検出されるのは`null`と明示して書かれた項目だけで、`option`型の欄に書かれた`null`まで失敗になります。
+- リストの要素も同じです。
+  `-`だけを書いて値を書かなかった要素は、`string`の配列の中の`null`として返ります。
 - 空の文書やコメントだけの文書は、レコードそのものが`null`として返ります。
 - 値をどの型として読むかは、YAMLの書き方ではなく読む先の欄の型で決まります。
   `string`の欄へは`123`も`"123"`として読まれ、
@@ -129,9 +131,16 @@ let parseSetting (yaml: string) : Setting =
     elif String.IsNullOrWhiteSpace raw.Name then
         raise (SettingError(1L, 1L, "nameがありません"))
     else
-        { Name = raw.Name
-          Title = raw.Title
-          Tags = raw.Tags |> Option.ofObj |> Option.map List.ofArray |> Option.defaultValue [] }
+        let tags =
+            raw.Tags |> Option.ofObj |> Option.map List.ofArray |> Option.defaultValue []
+
+        // 値を書かなかったリストの要素もnullとして読まれる。
+        if List.exists String.IsNullOrWhiteSpace tags then
+            raise (SettingError(1L, 1L, "tagsに空の要素があります"))
+        else
+            { Name = raw.Name
+              Title = raw.Title
+              Tags = tags }
 ```
 
 読めなかった時は`YamlException`が送出されます。
