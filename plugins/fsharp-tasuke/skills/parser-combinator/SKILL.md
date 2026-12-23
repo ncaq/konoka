@@ -35,7 +35,9 @@ fsprojの`PackageReference`に追加してください。
 - 固定の文字列の検索や比較のように、
   `String.StartsWith`や`String.Contains`などの既存のメソッドだけで済む処理。
 - JSONやHTMLやMarkdownやYAMLのように、専用のライブラリがある形式の文法の解釈。
-  JSONは[fsharp-tasuke:json-record](../json-record/SKILL.md)に従います。
+  JSONは[fsharp-tasuke:json-record](../json-record/SKILL.md)に、
+  Markdownは[fsharp-tasuke:markdown-ast](../markdown-ast/SKILL.md)に、
+  YAMLは[fsharp-tasuke:yaml-record](../yaml-record/SKILL.md)に従います。
 
 専用のライブラリへ任せるのは、その形式の文法の解釈です。
 文書からその形式の部分を切り出す処理や、ライブラリが返した文字列の形の判定は、パーサで書きます。
