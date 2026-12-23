@@ -108,9 +108,7 @@ let private describeOne (error: exn) : (string * exn option) option =
                 $"%s{path.PathDisplay}: 実在しない名前を参照しています: %s{joined}")
 
         Some(String.concat "\n" lines, None)
-    | :? HttpRequestException as requestError when requestError.StatusCode.HasValue ->
-        Some($"接続先がHTTP %d{int requestError.StatusCode.Value}で失敗を返しました。接続先のURLと認証情報を確かめてください。", None)
-    | :? HttpRequestException as requestError -> Some($"通信に失敗しました。接続を確かめてください: %s{requestError.Message}", None)
+    | :? HttpRequestException as requestError -> Some($"通信に失敗しました: %s{requestError.Message}", None)
     | _ -> None
 
 /// 失敗とその原因を外側から順に並べて、それぞれに文面を添えたもの。
@@ -183,7 +181,7 @@ let main argv =
   想定していない例外はバグなので、理由の1行だけにすると原因を追えなくなります。
 - 標準ライブラリや他のライブラリの例外でも、最上位まで届くと分かっているものは、整形に分岐を足します。
   通信の切断による`HttpRequestException`や、利用者のファイルの誤りによる`JsonException`はバグではないので、
-  スタックトレースではなく、説明と次に取る行動を見せます。
+  スタックトレースではなく、何が起きたのかを見せます。
 - 整形のモジュールに`Failure`という名前は付けません。
   FSharp.Coreの`Failure`に隠されて、`Failure.describe`と書いても解決されません。
 - コマンドライン引数の誤りの`ArguParseException`は、この整形より先に受けます。
@@ -212,8 +210,7 @@ let private samples: (exn * string) list =
       Link.UnknownReferences [ cache, [ "a"; "b" ] ], $"%s{cache.PathDisplay}: 実在しない名前を参照しています: a, b"
       Build.BuildFailed("全体", Build.BuildFailed("目次", Index.EntriesNotFound "一覧")),
       "全体:\n目次:\n一覧から項目を1件も読み取れませんでした。ページの形が変わっていないかを確かめてください。"
-      HttpRequestException "接続を拒否されました", "通信に失敗しました。接続を確かめてください: 接続を拒否されました"
-      HttpRequestException("見つかりません", null, HttpStatusCode.NotFound), "接続先がHTTP 404で失敗を返しました。接続先のURLと認証情報を確かめてください。" ]
+      HttpRequestException "接続を拒否されました", "通信に失敗しました: 接続を拒否されました" ]
 
 [<Fact>]
 let ``見本の例外は決めた文面になる`` () =
