@@ -202,7 +202,10 @@ let formatSetting (setting: Setting) : string = serializer.Serialize setting
   他の道具は真偽値や数値として読みます。
   `WithQuotingNecessaryStrings`で引用符を付けさせます。
   引数に`true`を渡さないと、`yes`や`on`のように古い仕様で真偽値になる文字列には付きません。
-  `true`を渡しても、日付の形の文字列のように引用符が付かないものがあるので、
+  `true`を渡すと、今度は`1e3`や`12e34`のような指数表記の文字列に付かなくなります。
+  どちらでも、日付の形の文字列には付きません。
+  ハッシュやIDのように、どんな値でも文字列として読ませたい欄には、
+  `[<YamlMember(ScalarStyle = ScalarStyle.DoubleQuoted)>]`を付けて、常に引用符で囲ませます。
   他の道具が読むファイルでは、書き出した結果をその道具に読ませて確かめます。
 - 判別共用体は、ケースの名前ではなく内部のプロパティの並びとして書かれます。
   書く前に文字列へ変換します。
