@@ -1,0 +1,148 @@
+---
+name: markdown-ast
+description: Read Markdown structure in F# from the Markdig syntax tree with one shared pipeline that enables the extensions the documents use, instead of interpreting links, headings, or code blocks with string operations, regular expressions, or hand-written parsers. Use when writing or reviewing F# code that extracts, checks, or rewrites links, headings, code blocks, or other Markdown syntax.
+user-invocable: false
+---
+
+# Markdownの構造はMarkdigの木から読む
+
+F#でMarkdownの文書からリンクや見出しやコードブロックを拾ったり、
+書き換えたりするときは、
+文字列の操作や正規表現や自前のパーサで文法を解釈せずに、
+[Markdig](https://github.com/xoofx/markdig)で構文木へ読んで、ノードの型で拾ってください。
+
+Markdownの文法は、短い自前の解釈では読み切れません。
+`[表示名](参照先)`の形を探すだけの処理でも、以下のような所で間違えます。
+
+- コードスパンやコードブロックの中に書かれたリンクの記法を、リンクとして拾う。
+- 表示名や参照先に括弧があると、参照先を途中で切る。
+- `[表示名](参照先 "題")`の題まで参照先に含める。
+- `[表示名][ラベル]`のように、参照先を別の行で定義するリンクを拾えない。
+
+見出しも同じです。
+行頭の`#`を数える処理は、コードブロックの中の`#`で始まる行を見出しとして拾い、
+下線で書く見出しを拾えません。
+Markdigは[CommonMark](https://commonmark.org/)の仕様に沿って読むので、これらを読み違えません。
+
+Markdigがまだ依存関係に無いことは、自前で解釈する理由にしません。
+fsprojの`PackageReference`に追加してください。
+
+## 読む設定は1箇所に置く
+
+`MarkdownPipeline`は1つのモジュールに1つだけ作って、文書を読む全ての箇所から同じ設定を使います。
+箇所ごとに作ると有効にした拡張がずれて、同じ文書を箇所ごとに違う文法で読むことになります。
+
+```fsharp
+open Markdig
+open Markdig.Syntax
+open Markdig.Syntax.Inlines
+
+/// 文書を読む設定。
+/// 文書が脚注を使うので、脚注の拡張を入れる。
+/// 元の文字列の範囲を使うので、インラインの位置も記録させる。
+let private pipeline: MarkdownPipeline =
+    MarkdownPipelineBuilder().UseFootnotes().UsePreciseSourceLocation().Build()
+
+/// 文書の中のリンクと画像の参照先を、現れた順に並べる。
+let linkUrls (markdown: string) : string list =
+    Markdown.Parse(markdown, pipeline).Descendants<LinkInline>()
+    |> Seq.map _.Url
+    |> List.ofSeq
+```
+
+拡張は、読む文書が実際に使う記法に合わせて選び、入れた理由をコメントに書きます。
+拡張が足りないと、失敗せずに別の意味として読まれます。
+例えば脚注の拡張を入れずに脚注のある文書を読むと、
+`[^1]: 本文`がリンクの参照先の定義として読まれて、
+本文中の`[^1]`が脚注の本文を参照先に持つリンクになります。
+
+## ノードの型で拾う
+
+拾いたいものに当たるノードの型を、`Descendants`で列挙します。
+
+- `LinkInline`はリンクと画像です。
+  画像は`IsImage`が`true`になります。
+  参照先を別の行で定義するリンクも、定義を引いた後の参照先を`Url`に持ちます。
+- `AutolinkInline`は`<https://example.com>`の形のリンクです。
+  `LinkInline`とは別の型なので、参照先を全て拾うなら両方を列挙します。
+- `HeadingBlock`は見出しです。
+  深さを`Level`に持ち、下線で書いた見出しも同じ型になります。
+- `FencedCodeBlock`はフェンスで囲んだコードブロックで、言語の指定を`Info`に持ちます。
+  字下げで書いたコードブロックも含めて拾うなら、親の型の`CodeBlock`を列挙します。
+
+拾った文字列の形の判定は、Markdigの仕事ではありません。
+参照先がURLのスキームで始まるかどうかのような判定は、
+[fsharp-tasuke:parser-combinator](../parser-combinator/SKILL.md)に従ってパーサで書きます。
+
+## Markdigが保証しないことは拾った結果で確かめる
+
+Markdigはどんな文字列も失敗せずに読みます。
+閉じていないリンクは本文の文字として残り、定義の無いラベルを指す参照はリンクになりません。
+文法の誤りを例外として受け取ることはできないので、
+拾えるはずのものが拾えなかったことを誤りにしたいなら、拾った結果の側で確かめます。
+必須の見出しがあることや、拾ったリンクが空でないことを検査して、
+満たさなければその場で失敗させます。
+
+以下も拾った結果の側で扱います。
+
+- `[表示名]()`のような参照先が空のリンクは、`Url`が空の文字列のリンクとして拾われます。
+  何も指さないリンクを誤りにするのか読み飛ばすのかを、使う所で決めます。
+- `UsePreciseSourceLocation`を入れないと、インラインのノードの`Span`は正しい位置を持ちません。
+  位置を使う処理は、位置を記録する設定で読んだ木だけに書きます。
+
+自前の解釈をMarkdigへ置き換えるときは、拾う集合が変わります。
+コードの中の記法は拾われなくなり、参照先を別の行で定義するリンクは拾われるようになります。
+変わるのが直したかった誤りなのか、後続の処理が頼っていた挙動なのかを確かめて、
+置き換える前の関数のコメントやテストが古い挙動を説明したまま残らないようにします。
+
+## 書き換えは元の文字列の範囲を差し替える
+
+文書の一部を書き換えるときは、木を書き出し直さずに、
+ノードが持つ元の文字列の範囲だけを差し替えます。
+
+`Markdown.Normalize`のように木からMarkdownを書き出し直すと、
+下線で書いた見出しが`#`の見出しになり、リストの字下げが変わるなど、記法が揃え直されます。
+書き換えたい所の他にも差分が出て、人が書いた文書の書き方を壊します。
+
+```fsharp
+/// リンクの参照先を書き換える。元の文字列のうち、参照先の範囲だけを差し替える。
+let rewriteUrls (rewrite: string -> string) (markdown: string) : string =
+    let spans =
+        Markdown.Parse(markdown, pipeline).Descendants<LinkInline>()
+        |> Seq.map _.UrlSpan
+        // 参照先が空のリンクは、差し替える範囲を持たない。
+        |> Seq.filter (fun span -> not span.IsEmpty)
+        // 参照先を別の行で定義するリンクは定義の側の範囲を持つので、
+        // 同じ定義を指すリンクの数だけ同じ範囲が現れる。
+        |> Seq.distinct
+        |> Seq.sortBy _.Start
+        |> List.ofSeq
+
+    let folder (pieces: string list, position: int) (span: SourceSpan) =
+        let before = markdown.Substring(position, span.Start - position)
+        let url = markdown.Substring(span.Start, span.Length)
+        rewrite url :: before :: pieces, span.End + 1
+
+    let pieces, position = List.fold folder ([], 0) spans
+    markdown.Substring position :: pieces |> List.rev |> String.concat ""
+```
+
+`Span`の`End`は範囲の最後の文字の位置で、範囲の次の位置ではありません。
+
+## テスト
+
+自前の解釈が間違える入力を、テストに固定します。
+設定から拡張を外したり、後から文字列の操作へ戻したりした時に気付けるようにするためです。
+
+- コードスパンとコードブロックの中に書いた記法を拾わないこと。
+- 表示名や参照先に括弧があるリンクと、題の付いたリンクの参照先を正しく拾うこと。
+- 参照先を別の行で定義するリンクを拾うこと。
+- 有効にした拡張の記法を、拡張の記法として読むこと。
+  脚注の拡張なら、脚注がリンクとして拾われないことを確かめます。
+
+## 対象外
+
+- 文書からフロントマターを切り出す処理のように、行を単位にして文書を分ける処理。
+  [fsharp-tasuke:parser-combinator](../parser-combinator/SKILL.md)に従います。
+- Markdownの文書を新しく組み立てて書き出す処理。
+  このスキルが扱うのは、既にある文書を読む側と、その一部を書き換える側です。
