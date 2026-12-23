@@ -108,6 +108,34 @@ let run (command: string) (arguments: string list) : Task<string> =
 コマンドの動作がカレントディレクトリで変わるなら、
 プログラムがどこから起動されても同じ結果になるように、作業ディレクトリを明示します。
 
+## 名前だけを渡すとカレントディレクトリからも探される
+
+`Wrap`へ`git`のような名前だけを渡すと、
+`PATH`より先に、プログラムのカレントディレクトリにある同じ名前のファイルが起動されます。
+`PATH`だけを探すシェルとは違います。
+`WithWorkingDirectory`を指定しても、探す場所はプログラムのカレントディレクトリのままです。
+
+取得したばかりのリポジトリの中のように、中身を信頼できないディレクトリで動くプログラムでは、
+名前だけを渡しません。
+そこに置かれた同じ名前のファイルが、利用者の権限で実行されるためです。
+`PATH`の絶対パスの要素から自分で探して、見つけた絶対パスを`Wrap`へ渡します。
+
+```fsharp
+open System.IO
+
+/// PATHの絶対パスの要素からコマンドを探して、最初に見つかったファイルの絶対パスを返す。
+/// commandには、拡張子があれば拡張子まで書いたファイルの名前を渡す。
+let findInPath (command: string) : string option =
+    Environment.GetEnvironmentVariable "PATH"
+    |> Option.ofObj
+    |> Option.map _.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+    |> Option.defaultValue [||]
+    // 相対パスの要素はカレントディレクトリから解決されるので、探す場所に含めない。
+    |> Seq.filter Path.IsPathFullyQualified
+    |> Seq.map (fun directory -> Path.Combine(directory, command))
+    |> Seq.tryFind File.Exists
+```
+
 ## 終了コードの扱いを決める
 
 CliWrapは既定で、0以外の終了コードを`CommandExecutionException`として送出します。
@@ -195,6 +223,7 @@ let runLines
 
 - 空白や`$()`を含む引数が、そのまま1つの引数として渡ること。
 - 外から来た値を引数に置くなら、`-`で始まる値がオプションとして働かないこと。
+- 信頼できないディレクトリで動くなら、カレントディレクトリに置いた同じ名前のファイルが起動されないこと。
 - 0以外で終了した時に、決めた通りの例外になり、終了コードと標準エラー出力を持つこと。
 - 見つからないコマンドを起動した時に届く例外。
 - 打ち切り時間を超えた時に、決めた通りの例外になること。
