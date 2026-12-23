@@ -101,6 +101,15 @@ home-managerの切り替えが既存のファイルとの衝突で止まりま�
 `<プラグイン名>@skills-dir`や`<プラグイン名>@konoka`という指定は、
 このモジュールが読み込ませるプラグインには効きません。
 
+#### 自分のプラグインを足す
+
+konoka以外のプラグインは、`programs.claude-code.plugins`で足してください。
+このモジュールと併用できます。
+
+`programs.claude-code.settings.env.CLAUDE_CODE_PLUGIN_DIRS`を自分でも定義すると、
+このモジュールの定義と衝突して評価がエラーになります。
+`lib.mkForce`で上書きすると、konokaのプラグインが全て外れます。
+
 ## Development
 
 ### Setup

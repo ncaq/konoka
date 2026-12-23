@@ -99,6 +99,9 @@ in
       # `programs.claude-code.plugins`へは渡さない。
       # シェルの環境変数ではなく設定の`env`に書くのは、
       # ログインし直さなくても、どこから起動したClaude Codeにも届くようにするため。
+      # 文字列の定義は他の定義とマージできないので、
+      # 利用者が同じ環境変数を自分でも定義すると評価がエラーになる。
+      # 利用者自身のプラグインは`programs.claude-code.plugins`で足してもらう。
       programs.claude-code.settings.env.CLAUDE_CODE_PLUGIN_DIRS = lib.concatMapStringsSep ":" (
         plugin: "${plugin}"
       ) (lib.attrValues plugins);
