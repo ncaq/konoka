@@ -24,6 +24,10 @@ user-invocable: false
 `rename`は別のファイルシステムへは移せず、`EXDEV`で失敗するためです。
 システムの一時ディレクトリは、対象とは別のファイルシステムにあることがあります。
 
+対象のパスに接尾辞を付けて名前を作る時は、先に対象のパスを正規化します。
+設定や引数で与えられたパスは、末尾に`/`が付いていることがあります。
+付いたまま接尾辞を付けると、用意するディレクトリが対象の中に作られて、対象の退避が自分の中への移動になって失敗します。
+
 取得や生成が全て終わるまで、対象には触れません。
 用意の途中で失敗したら、用意していたディレクトリを消して、対象は前の内容のまま残します。
 
@@ -127,6 +131,7 @@ Node.jsで書いた例です。
 
 ```typescript
 import { mkdtemp, rename, rm } from "node:fs/promises";
+import path from "node:path";
 
 function hasErrorCode(err: unknown, code: string): boolean {
   return err instanceof Error && "code" in err && err.code === code;
@@ -165,12 +170,14 @@ async function replaceDirectory(
   marker: string,
   build: (staging: string) => Promise<void>,
 ): Promise<void> {
-  await assertReplaceable(target, marker);
+  // 末尾の`/`を取り除きます。付いたままだと、用意するディレクトリが対象の中に作られます。
+  const resolved = path.resolve(target);
+  await assertReplaceable(resolved, marker);
   // 用意するディレクトリは対象と同じ親に作ります。
-  const staging = await mkdtemp(`${target}.staging-`);
+  const staging = await mkdtemp(`${resolved}.staging-`);
   try {
     await build(staging);
-    await moveIntoPlace(staging, target);
+    await moveIntoPlace(staging, resolved);
   } catch (err) {
     // 後始末の失敗で元の失敗を消しません。
     await rm(staging, { recursive: true, force: true }).catch((cleanupErr: unknown) => {
