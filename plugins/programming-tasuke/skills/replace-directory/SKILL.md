@@ -210,7 +210,7 @@ async function replaceDirectory(
 import { readdir } from "node:fs/promises";
 
 async function assertReplaceable(target: string, marker: string): Promise<void> {
-  const entries = await readdir(target).catch((err: unknown) => {
+  const entries = await readdir(target).catch((err: unknown): string[] => {
     if (hasErrorCode(err, "ENOENT")) {
       return [];
     }
