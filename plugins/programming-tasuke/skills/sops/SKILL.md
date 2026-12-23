@@ -1,6 +1,6 @@
 ---
 name: sops
-description: Guidelines for handling secrets encrypted with sops. Never let decrypted plaintext reach the conversation; let sops decrypt and pass secrets to other processes via `exec-env` or `exec-file` instead, and leave editing to the user. Use when a repository contains `.sops.yaml`, a `secrets/` directory, sops-encrypted YAML/JSON/dotenv files, or an `.envrc` that loads secrets via sops.
+description: Guidelines for handling secrets encrypted with sops. Never let decrypted plaintext reach the conversation; let sops decrypt and pass secrets to other processes via `exec-env` or `exec-file` instead, and leave editing to the user. When `.envrc` loads secrets, keep the load going even if decryption fails, so that work needing no secrets still runs without the key. Use when a repository contains `.sops.yaml`, a `secrets/` directory, sops-encrypted YAML/JSON/dotenv files, or an `.envrc` that loads secrets via sops.
 user-invocable: false
 ---
 
@@ -137,6 +137,84 @@ use sops secrets/env.yaml
 `.envrc`自体の編集やレビューは問題ありません。
 ただし復号はdirenvがシェルの起動時に行うものです。
 `.envrc`の中の復号コマンドを自分で単独で実行すると、平文が会話に出ます。
+
+### 読み込む順序
+
+`.envrc`の中では、以下の順に読み込みます。
+
+```bash
+# .envrc
+# リポジトリで共有する、秘密でない値です。
+dotenv_if_exists .env.development
+# 開発環境です。
+use flake
+use sops secrets/env.yaml
+# 各自の手元にだけ置く、上書き用の値です。
+dotenv_if_exists .env.local
+```
+
+`use sops`は、`use flake`のような開発環境の読み込みより後に置きます。
+`sops`コマンドそのものを開発環境が用意している場合、
+先に置くと`sops`がまだ`PATH`に無く、復号できないためです。
+
+手元の上書き用のファイルは最後に置きます。
+sopsから読み込んだ値も含めて、各自が差し替えられるようにするためです。
+
+### 復号できない環境でも読み込みを止めない
+
+復号できる鍵が無い環境でも、`.envrc`の読み込みは止めないでください。
+CIや、鍵を持たない人のcloneや、エージェントのサンドボックスには、鍵が無いことがあります。
+そのような環境でも、ビルドやテストのようにシークレットを使わない作業は進められるようにするためです。
+
+上の`use_sops`は、復号に失敗しても読み込みを止めません。
+sopsのエラーが表示されて、シークレットの環境変数が入らないだけで、後続の行は実行されます。
+`.envrc`の冒頭に`set -euo pipefail`や`strict_env`を書いていても同じです。
+復号の失敗はコマンド置換の中に留まり、`eval`は空の文字列を評価して成功するためです。
+
+止まらないのは、`eval "$(...)"`という書き方の結果です。
+以下のように書き換えると、`set -e`が効いている`.envrc`では、復号の失敗で読み込みの全体が止まります。
+direnvは止まった`.envrc`の環境を何も読み込まないので、
+シークレットと関係のない環境変数や開発環境まで使えなくなります。
+
+- 復号の結果を、`exports=$(sops -d ...)`のように変数への代入で受ける。
+- 復号の終了ステータスを調べて、失敗なら`exit`や`return`で抜ける。
+
+止めないのが意図であることを、`use_sops`にコメントで残してください。
+コメントが無いと、エラーを無視している誤りに見えて、止まる形へ直されやすいためです。
+
+```bash
+use_sops() {
+  local path=${1:-$PWD/secrets.yaml}
+  # 復号に失敗しても読み込みは止めません。
+  # シークレットの環境変数が入らないだけで、シークレットを使わない作業は進められます。
+  # 復号の結果を変数への代入で受ける形に変えると、`set -e`で読み込みの全体が止まります。
+  eval "$(sops -d --output-type dotenv "$path" | direnv dotenv bash /dev/stdin)"
+  watch_file "$path"
+}
+```
+
+`[ -f secrets/env.yaml ]`のように、ファイルがある時だけ読み込む判定は足しません。
+暗号化したファイルはリポジトリにコミットするので、cloneした直後からどの環境にもあります。
+実際に起きるのは、ファイルはあるが復号できる鍵が無い場合で、ファイルの有無の判定では区別できません。
+
+direnvの読み込みでsopsの復号のエラーが表示されても、
+シークレットを使わない作業はそのまま進めて構いません。
+鍵を探したり、別の手段で復号しようとしたりはしません。
+
+### シークレットを使うコマンドは理由を示して止まる
+
+読み込みを止めない代わりに、
+シークレットを使うコマンドの側が、環境変数が無い時に理由の分かる形で止まるようにします。
+空の値のまま外部のサービスへ問い合わせると、認証の失敗として現れて、
+環境変数が入っていないことが原因だと分かりにくくなるためです。
+
+エラーメッセージには、足りない環境変数の名前と、確かめ方を含めます。
+確かめ方は、direnvが`.envrc`を読み込んでいるか、sopsが復号できているかです。
+値そのものや、値の長さやハッシュは出しません。
+
+```bash
+: "${EXAMPLE_API_TOKEN:?EXAMPLE_API_TOKENが設定されていません。direnvが.envrcを読み込み、sopsが復号できているかを確かめてください}"
+```
 
 ## Nix向けの統合
 
