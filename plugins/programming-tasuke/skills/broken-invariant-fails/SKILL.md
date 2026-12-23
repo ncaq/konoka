@@ -92,6 +92,10 @@ user-invocable: false
 
 ```typescript
 function rejectStrayGeneratedCode(sourcePaths: readonly string[]): void {
+  // 走査する対象が0件だと、違反が無い場合と区別が付かないので、先に止めます。
+  if (sourcePaths.length === 0) {
+    throw new Error("src/に検査する対象が1件もありません。走査するパスの指定を確かめてください。");
+  }
   const strayPaths = sourcePaths.filter((path) => path.endsWith(".generated.ts"));
   if (strayPaths.length === 0) {
     return;
