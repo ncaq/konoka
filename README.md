@@ -87,6 +87,20 @@ home-managerの切り替えが既存のファイルとの衝突で止まりま�
   `konoka.claude-code.enable`を無効にした後は、
   `settings.json`から`CLAUDE_CODE_PLUGIN_DIRS`を手で消してください。
 
+#### 一部のプラグインを無効にする
+
+`konoka.claude-code.enable`は全プラグインをまとめて読み込ませます。
+一部を外すには、`enabledPlugins`で`<プラグイン名>@inline`を`false`にします。
+
+```nix
+{
+  programs.claude-code.settings.enabledPlugins."rm-to-trash@inline" = false;
+}
+```
+
+`<プラグイン名>@skills-dir`や`<プラグイン名>@konoka`という指定は、
+このモジュールが読み込ませるプラグインには効きません。
+
 ## Development
 
 ### Setup
