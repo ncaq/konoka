@@ -93,37 +93,40 @@ exception UnknownReferences of failures: (IAbsoluteFilePath * string list) list
 ```fsharp
 module MyApp.FailureReport
 
-/// 原因を持つ失敗の原因。原因を持たない失敗ならNone。
-let private tryCause (error: exn) : exn option =
+/// 1つの失敗の文面と、原因を持つ失敗ならその原因。想定していない失敗ならNone。
+/// 文面と原因を同じ分岐で返すので、原因を持つ例外でも片方だけを書き忘れることがない。
+let private describeOne (error: exn) : (string * exn option) option =
     match error with
-    | Build.BuildFailed(cause = cause) -> Some cause
+    | Build.BuildFailed(target, cause) -> Some(target, Some cause)
+    | Cache.CacheMissing(path = path) -> Some($"%s{path.PathDisplay}がありません。`my-app fetch`で取得してください。", None)
+    | Index.EntriesNotFound(page = page) -> Some($"%s{page}から項目を1件も読み取れませんでした。ページの形が変わっていないかを確かめてください。", None)
+    | Link.UnknownReferences(failures = failures) ->
+        let lines =
+            failures
+            |> List.map (fun (path, names) ->
+                let joined = String.concat ", " names
+                $"%s{path.PathDisplay}: 実在しない名前を参照しています: %s{joined}")
+
+        Some(String.concat "\n" lines, None)
+    | :? HttpRequestException as requestError -> Some($"通信に失敗しました。接続を確かめてください: %s{requestError.Message}", None)
     | _ -> None
+
+/// 失敗とその原因を外側から順に並べて、それぞれに文面を添えたもの。
+/// 原因はInnerExceptionに入らないので、ここでほどく。
+let private unwrap (error: exn) : (exn * string option) list =
+    Some error
+    |> List.unfold (
+        Option.map (fun current ->
+            let described = describeOne current
+            (current, Option.map fst described), Option.bind snd described)
+    )
 
 /// 失敗と、その原因を外側から順に並べたもの。
-/// 原因はInnerExceptionに入らないので、ここでほどく。
-let causeChain (error: exn) : exn list =
-    Some error
-    |> List.unfold (Option.map (fun current -> current, tryCause current))
-
-/// 連なりの中の1つの失敗の文面。想定していない失敗ならNone。
-let private describeOne (error: exn) : string option =
-    match error with
-    | Build.BuildFailed(target = target) -> Some target
-    | Cache.CacheMissing(path = path) -> Some $"%s{path.PathDisplay}がありません。`my-app fetch`で取得してください。"
-    | Index.EntriesNotFound(page = page) -> Some $"%s{page}から項目を1件も読み取れませんでした。ページの形が変わっていないかを確かめてください。"
-    | Link.UnknownReferences(failures = failures) ->
-        failures
-        |> List.map (fun (path, names) ->
-            let joined = String.concat ", " names
-            $"%s{path.PathDisplay}: 実在しない名前を参照しています: %s{joined}")
-        |> String.concat "\n"
-        |> Some
-    | :? HttpRequestException as requestError -> Some $"通信に失敗しました。接続を確かめてください: %s{requestError.Message}"
-    | _ -> None
+let causeChain (error: exn) : exn list = unwrap error |> List.map fst
 
 /// 利用者に見せる失敗の文面。想定していない失敗が原因に含まれていればNone。
 let describe (error: exn) : string option =
-    let parts = causeChain error |> List.map describeOne
+    let parts = unwrap error |> List.map snd
 
     if List.forall Option.isSome parts then
         Some(parts |> List.choose id |> String.concat ": ")
@@ -151,8 +154,13 @@ let main argv =
 - 入口やサブコマンドが複数あっても、整形の関数は1つを共有します。
   入口ごとに`with`の分岐を並べると、片方にだけ足した例外がもう片方で漏れます。
 - 原因の例外をフィールドに持つ例外を送出しても、`InnerException`は設定されません。
-  上の`causeChain`のように、整形の側が原因を外側から順にほどいて、1つずつ文面にします。
+  上の`unwrap`のように、整形の側が原因を外側から順にほどいて、1つずつ文面にします。
   原因を持つ例外が入れ子になっていても、同じ形で文面になります。
+- 文面と原因は、同じ`match`の同じ分岐で返します。
+  原因を取り出す`match`を別に持つと、そちらにだけ分岐を書き忘れた時に、
+  原因の文面もスタックトレースも出ないまま、外側の文面だけが利用者に出ます。
+  `exn`は開いた型なので、ワイルドカードの分岐は無くせません。
+  1つにまとめておけば、分岐を書き忘れた例外は、想定していない例外として`None`の側へ落ちます。
 - 原因の連なりに文面にできない例外が1つでもあれば、全体を`None`にします。
   原因の`Message`で埋めて1行にすると、
   処理の中のバグを包んだ時に、スタックトレースを出さずに終わってしまいます。
