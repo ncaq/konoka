@@ -130,7 +130,7 @@ Node.jsで書いた例です。
 他の言語でも同じ形になります。
 
 ```typescript
-import { mkdtemp, rename, rm } from "node:fs/promises";
+import { chmod, mkdtemp, rename, rm } from "node:fs/promises";
 import path from "node:path";
 
 function hasErrorCode(err: unknown, code: string): boolean {
@@ -168,6 +168,7 @@ async function moveIntoPlace(staging: string, target: string): Promise<void> {
 async function replaceDirectory(
   target: string,
   marker: string,
+  mode: number,
   build: (staging: string) => Promise<void>,
 ): Promise<void> {
   // 末尾の`/`を取り除きます。付いたままだと、用意するディレクトリが対象の中に作られます。
@@ -177,6 +178,8 @@ async function replaceDirectory(
   const staging = await mkdtemp(`${resolved}.staging-`);
   try {
     await build(staging);
+    // `mkdtemp`は所有者だけが読み書きできる権限で作るので、対象に付ける権限へ揃えます。
+    await chmod(staging, mode);
     await moveIntoPlace(staging, resolved);
   } catch (err) {
     // 後始末の失敗で元の失敗を消しません。
