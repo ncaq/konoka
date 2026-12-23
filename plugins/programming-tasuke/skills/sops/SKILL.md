@@ -114,12 +114,15 @@ direnvでシークレットを環境変数に読み込むときは、
 平文のファイルをディスクに置かず、sopsから直接読み込みます。
 direnv公式wikiの
 [Sops](https://github.com/direnv/direnv/wiki/Sops)
-に載っている以下の形に従ってください。
+に載っている形に、復号に失敗しても止めない意図のコメントを足した、以下の形に従ってください。
 
 ```bash
 # .envrc
 use_sops() {
   local path=${1:-$PWD/secrets.yaml}
+  # 復号に失敗しても読み込みは止めません。
+  # シークレットの環境変数が入らないだけで、シークレットを使わない作業は進められます。
+  # 復号の結果を変数への代入で受ける形に変えると、`set -e`で読み込みの全体が止まります。
   eval "$(sops -d --output-type dotenv "$path" | direnv dotenv bash /dev/stdin)"
   watch_file "$path"
 }
@@ -184,19 +187,8 @@ direnvは止まった`.envrc`の環境を何も読み込まないので、
   `set -e`が効いていなくても止まります。
   `exit`は関数だけでなく、`.envrc`を読み込んでいるシェルごと終了させるためです。
 
-止めないのが意図であることを、`use_sops`にコメントで残してください。
+止めないのが意図であることを、上の例のように`use_sops`にコメントで残してください。
 コメントが無いと、エラーを無視している誤りに見えて、止まる形へ直されやすいためです。
-
-```bash
-use_sops() {
-  local path=${1:-$PWD/secrets.yaml}
-  # 復号に失敗しても読み込みは止めません。
-  # シークレットの環境変数が入らないだけで、シークレットを使わない作業は進められます。
-  # 復号の結果を変数への代入で受ける形に変えると、`set -e`で読み込みの全体が止まります。
-  eval "$(sops -d --output-type dotenv "$path" | direnv dotenv bash /dev/stdin)"
-  watch_file "$path"
-}
-```
 
 `[ -f secrets/env.yaml ]`のように、ファイルがある時だけ読み込む判定は足しません。
 暗号化したファイルはリポジトリにコミットするので、cloneした直後からどの環境にもあります。
