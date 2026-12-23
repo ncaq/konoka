@@ -43,9 +43,11 @@ open Markdig.Syntax.Inlines
 let private pipeline: MarkdownPipeline =
     MarkdownPipelineBuilder().UseFootnotes().UsePreciseSourceLocation().Build()
 
-/// 文書の中のリンクと画像の参照先を、現れた順に並べる。
+/// 文書の中のリンクと画像の参照先を、書かれた順に並べる。
 let linkUrls (markdown: string) : string list =
     Markdown.Parse(markdown, pipeline).Descendants<LinkInline>()
+    // 脚注の本文は木の末尾へ移されるので、辿った順ではなく元の文字列の位置で並べる。
+    |> Seq.sortBy _.Span.Start
     |> Seq.map _.Url
     |> List.ofSeq
 ```
@@ -69,6 +71,11 @@ let linkUrls (markdown: string) : string list =
   深さを`Level`に持ち、下線で書いた見出しも同じ型になります。
 - `FencedCodeBlock`はフェンスで囲んだコードブロックで、言語の指定を`Info`に持ちます。
   字下げで書いたコードブロックも含めて拾うなら、親の型の`CodeBlock`を列挙します。
+
+`Descendants`が返す順は木を辿った順で、文書に書かれた順とは限りません。
+脚注の拡張は脚注の本文を木の末尾へ移すので、
+脚注の中のリンクは、文書の途中に書かれていても最後に返ります。
+書かれた順が要るなら、`Span`の`Start`で並べ替えます。
 
 拾った文字列の形の判定は、Markdigの仕事ではありません。
 参照先がURLのスキームで始まるかどうかのような判定は、
