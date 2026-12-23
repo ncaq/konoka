@@ -121,6 +121,13 @@ home-managerの切り替えが既存のファイルとの衝突で止まりま�
 }
 ```
 
+マーケットプレイス版がプロジェクトスコープでインストールされている場合は、
+この指定では`<プラグイン名>@konoka`を無効にできません。
+プロジェクトの`.claude/settings.json`が`<プラグイン名>@konoka`を有効にしていて、
+ユーザ設定である`programs.claude-code.settings`より優先されるためです。
+そのプロジェクトの`.claude/settings.local.json`の`enabledPlugins`で、
+`<プラグイン名>@konoka`を`false`にしてください。
+
 他のプラグインから依存されているプラグインを無効にすると、依存している側のプラグインも無効になります。
 例えば`nix-tasuke`を無効にすると、
 `nix-tasuke`に依存する`research`と、`research`に依存する`kyosei`も無効になります。
