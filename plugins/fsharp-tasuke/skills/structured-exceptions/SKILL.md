@@ -105,7 +105,7 @@ let causeChain (error: exn) : exn list =
     Some error
     |> List.unfold (Option.map (fun current -> current, tryCause current))
 
-/// 連なりの中の1つの失敗の文面。自前の例外でなければNone。
+/// 連なりの中の1つの失敗の文面。想定していない失敗ならNone。
 let private describeOne (error: exn) : string option =
     match error with
     | Build.BuildFailed(target = target) -> Some target
@@ -118,9 +118,10 @@ let private describeOne (error: exn) : string option =
             $"%s{path.PathDisplay}: 実在しない名前を参照しています: %s{joined}")
         |> String.concat "\n"
         |> Some
+    | :? HttpRequestException as requestError -> Some $"通信に失敗しました。接続を確かめてください: %s{requestError.Message}"
     | _ -> None
 
-/// 利用者に見せる失敗の文面。自前の例外ではないものが原因に含まれていればNone。
+/// 利用者に見せる失敗の文面。想定していない失敗が原因に含まれていればNone。
 let describe (error: exn) : string option =
     let parts = causeChain error |> List.map describeOne
 
@@ -155,8 +156,11 @@ let main argv =
 - 原因の連なりに文面にできない例外が1つでもあれば、全体を`None`にします。
   原因の`Message`で埋めて1行にすると、
   処理の中のバグを包んだ時に、スタックトレースを出さずに終わってしまいます。
-- 自前の例外ではないものは`None`にして、入口がスタックトレースごと出します。
+- 想定していない例外は`None`にして、入口がスタックトレースごと出します。
   想定していない例外はバグなので、理由の1行だけにすると原因を追えなくなります。
+- 標準ライブラリや他のライブラリの例外でも、最上位まで届くと分かっているものは、整形に分岐を足します。
+  通信の切断による`HttpRequestException`や、利用者のファイルの誤りによる`JsonException`はバグではないので、
+  スタックトレースではなく、説明と次に取る行動を見せます。
 - 整形のモジュールに`Failure`という名前は付けません。
   FSharp.Coreの`Failure`に隠されて、`Failure.describe`と書いても解決されません。
 - コマンドライン引数の誤りの`ArguParseException`は、この整形より先に受けます。
@@ -184,7 +188,8 @@ let private samples: (exn * string) list =
       Index.EntriesNotFound "一覧", "一覧から項目を1件も読み取れませんでした。ページの形が変わっていないかを確かめてください。"
       Link.UnknownReferences [ cache, [ "a"; "b" ] ], $"%s{cache.PathDisplay}: 実在しない名前を参照しています: a, b"
       Build.BuildFailed("全体", Build.BuildFailed("目次", Index.EntriesNotFound "一覧")),
-      "全体: 目次: 一覧から項目を1件も読み取れませんでした。ページの形が変わっていないかを確かめてください。" ]
+      "全体: 目次: 一覧から項目を1件も読み取れませんでした。ページの形が変わっていないかを確かめてください。"
+      HttpRequestException "接続を拒否されました", "通信に失敗しました。接続を確かめてください: 接続を拒否されました" ]
 
 [<Fact>]
 let ``見本の例外は決めた文面になる`` () =
@@ -210,11 +215,13 @@ let ``モジュールの外へ出る例外は全て見本を持つ`` () =
     let covered =
         samples |> List.map (fun (error, _) -> error.GetType().FullName) |> Set.ofList
 
-    Assert.Equal<Set<string>>(declared, covered)
+    // 見本にはライブラリの例外も載るので、宣言した例外が全て含まれることだけを確かめる。
+    Assert.Empty(declared - covered)
 ```
 
 例外を宣言して見本を足し忘れると、見本を持つことを確かめるテストが落ちます。
 見本を足しても、整形に分岐を足していなければ、文面を確かめるテストが落ちます。
+ライブラリの例外は足し忘れを検出できないので、整形に分岐を足す時に見本も足します。
 `fakeFile`は[fsharp-tasuke:typed-path](../typed-path/SKILL.md)のテストの節にあります。
 
 ### `Message`を上書きする場合
@@ -245,6 +252,7 @@ let ``モジュールの外へ出る例外は全て見本を持つ`` () =
 - 標準ライブラリや他のライブラリの例外は、包み直さずにそのまま届かせます。
   `HttpRequestException`や`JsonException`を自前の例外で包むと、
   元の型で捕捉していた所が素通りします。
+  最上位まで届くものの文面は、自前の例外と同じく最上位の整形に分岐を足して組み立てます。
   包むのは、どの対象で失敗したのかという出どころを添える時だけにして、
   元の例外を`exn`のフィールドとして残します。
 - 引数が契約に反しているというような呼び出し側のバグは、
