@@ -165,6 +165,12 @@ async function moveIntoPlace(staging: string, target: string): Promise<void> {
   });
 }
 
+// この例は以下を扱いません。写して使う時は、この前提も一緒に残します。
+// - 退避してから移すまでの間に落ちると、対象が無いまま`.backup`で終わる名前の退避が残ります。
+//   次の起動で戻す処理は無いので、手で対象の名前へ戻します。
+// - ロックしないので、同じ対象の置き換えを同時には実行しません。
+// - 確認してから消すまでの間に対象が差し替えられる競合は防ぎません。
+// - 対象がシンボリックリンクだと、リンクが実体のディレクトリに置き換わり、リンク先の古い内容は残ります。
 async function replaceDirectory(
   target: string,
   marker: string,
