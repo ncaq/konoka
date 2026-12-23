@@ -121,33 +121,42 @@ let run (command: string) (arguments: string list) : Task<string> =
 取得したばかりのリポジトリの中のように、中身を信頼できないディレクトリで動くプログラムでは、
 名前だけを渡しません。
 そこに置かれた同じ名前のファイルが、利用者の権限で実行されるためです。
-`PATH`の絶対パスの要素から自分で探して、見つけた絶対パスを`Wrap`へ渡します。
+`PATH`の絶対パスの要素から自分で探して、見つけた絶対パスの`PathExport`を`Wrap`へ渡します。
+`Paths.parseRelativeFile`は[fsharp-tasuke:typed-path](../typed-path/SKILL.md)にあります。
 
 ```fsharp
 open System.IO
+open Singulink.IO
 
 /// 起動できるファイルがあるか。
 /// Windows以外では、実行権限が1つも付いていないファイルを除く。
-let private isExecutable (path: string) : bool =
+let private isExecutable (path: IAbsoluteFilePath) : bool =
     let anyExecute =
         UnixFileMode.UserExecute
         ||| UnixFileMode.GroupExecute
         ||| UnixFileMode.OtherExecute
 
-    File.Exists path
+    path.Exists
     && (OperatingSystem.IsWindows()
-        || (File.GetUnixFileMode path &&& anyExecute) <> UnixFileMode.None)
+        || (File.GetUnixFileMode path.PathExport &&& anyExecute) <> UnixFileMode.None)
 
 /// PATHの絶対パスの要素からコマンドを探して、最初に見つかった起動できるファイルの絶対パスを返す。
 /// commandには、拡張子があれば拡張子まで書いたファイルの名前を渡す。
-let findInPath (command: string) : string option =
+/// 区切り文字を含むcommandは、PATHの要素の外を指せるのでArgumentExceptionにする。
+let findInPath (command: string) : IAbsoluteFilePath option =
+    if command <> Path.GetFileName command then
+        invalidArg (nameof command) $"コマンドの名前だけを渡してください: %s{command}"
+
+    let file = Paths.parseRelativeFile command
+
     Environment.GetEnvironmentVariable "PATH"
     |> Option.ofObj
     |> Option.map _.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
     |> Option.defaultValue [||]
     // 相対パスの要素はカレントディレクトリから解決されるので、探す場所に含めない。
     |> Seq.filter Path.IsPathFullyQualified
-    |> Seq.map (fun directory -> Path.Combine(directory, command))
+    // `//`のような表記の揺れで読み込みに失敗しないように、正規化してから読む。
+    |> Seq.map (fun directory -> DirectoryPath.ParseAbsolute(Path.GetFullPath directory, PathOptions.None) + file)
     // 実行できないファイルは、名前だけを渡した時と同じように飛ばして次の要素を探す。
     |> Seq.tryFind isExecutable
 ```
