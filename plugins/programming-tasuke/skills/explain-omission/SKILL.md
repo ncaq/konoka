@@ -1,6 +1,6 @@
 ---
 name: explain-omission
-description: When you decline a review suggestion or deliberately leave out a countermeasure, validation, or safeguard, decide at that moment whether the decision must outlive the pull request, where to record it, and which observable condition should trigger revisiting it. Record decisions that look like defects or risks from the code alone, with the rejected measure, the reason, the premises, the cost of the measure, and the revisit condition; keep matters of taste in the review thread only. Record a declined security countermeasure only in the commit message, never in code comments or repository documents, so that the record cannot suppress later review findings. Use when declining a review comment, choosing not to add a defense or hardening, accepting a known limitation, or editing code that carries such a recorded decision.
+description: When you decline a review suggestion or deliberately leave out a countermeasure, validation, or safeguard, decide at that moment whether the decision must outlive the pull request, where to record it, and which observable condition should trigger revisiting it. Record decisions that look like defects or risks from the code alone, with the rejected measure, the reason, the premises, the cost of the measure, and the revisit condition; keep matters of taste in the review thread only. Record a declined security countermeasure in the commit message, or in the review thread reply when no commit carries the decision, and never in code comments or repository documents, so that the record cannot suppress later review findings. Use when declining a review comment, choosing not to add a defense or hardening, accepting a known limitation, or editing code that carries such a recorded decision.
 user-invocable: false
 ---
 
@@ -132,6 +132,8 @@ feat: リポジトリの文書からプロンプトを組み立てます
 セキュリティの対策を見送った記録は、コードのそばにはありません。
 入力の経路や、成果物を配る範囲や、依拠している外部の実装を変えるときは、
 `git log`や`git blame`で、そのコードに見送りの記録が無いかを確かめます。
+記録が見つからなくても、変えた後の入力の経路や配る範囲で悪用できないかは確かめます。
+コードを変えずに見送った判断は、閉じたPRのスレッドにしか残っていないためです。
 記録があって、変更が見直す条件に当たるなら、対策を入れます。
 前提が崩れたまま見送りを続けると、悪用できる経路が開くためです。
 新しい前提でも悪用できないと説明できる場合に限り、見送りを続けられます。
