@@ -123,7 +123,19 @@ let run (command: string) (arguments: string list) : Task<string> =
 ```fsharp
 open System.IO
 
-/// PATHの絶対パスの要素からコマンドを探して、最初に見つかったファイルの絶対パスを返す。
+/// 起動できるファイルがあるか。
+/// Windows以外では、実行権限が1つも付いていないファイルを除く。
+let private isExecutable (path: string) : bool =
+    let anyExecute =
+        UnixFileMode.UserExecute
+        ||| UnixFileMode.GroupExecute
+        ||| UnixFileMode.OtherExecute
+
+    File.Exists path
+    && (OperatingSystem.IsWindows()
+        || (File.GetUnixFileMode path &&& anyExecute) <> UnixFileMode.None)
+
+/// PATHの絶対パスの要素からコマンドを探して、最初に見つかった起動できるファイルの絶対パスを返す。
 /// commandには、拡張子があれば拡張子まで書いたファイルの名前を渡す。
 let findInPath (command: string) : string option =
     Environment.GetEnvironmentVariable "PATH"
@@ -133,7 +145,8 @@ let findInPath (command: string) : string option =
     // 相対パスの要素はカレントディレクトリから解決されるので、探す場所に含めない。
     |> Seq.filter Path.IsPathFullyQualified
     |> Seq.map (fun directory -> Path.Combine(directory, command))
-    |> Seq.tryFind File.Exists
+    // 実行できないファイルは、名前だけを渡した時と同じように飛ばして次の要素を探す。
+    |> Seq.tryFind isExecutable
 ```
 
 ## 終了コードの扱いを決める
