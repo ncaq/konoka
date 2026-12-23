@@ -1,6 +1,6 @@
 ---
 name: typed-tree-transform
-description: Read documents and structured data into a typed tree, transform the tree, and render it once at the end, instead of rewriting strings, DOM nodes, or rendered output in stages. Use when converting or generating HTML, Markdown, XML, configuration, or code, when concatenating rendered fragments, or when rewriting text with regular expressions or line-by-line state machines.
+description: Read documents and structured data into a typed tree, transform the tree, and render it once at the end, instead of rewriting strings, DOM nodes, or rendered output in stages. Use when writing a program that converts or generates HTML, Markdown, XML, configuration, or code, when concatenating rendered fragments, or when rewriting text with regular expressions or line-by-line state machines. One-off command-line transformations of JSON or YAML belong to `prefer-jq` and `prefer-yq` instead.
 user-invocable: false
 ---
 
@@ -126,7 +126,10 @@ Markdownへの書き出しは、`Article`を受け取る関数を1つだけ用�
 
 - コメントや整形を保つことが要件の、人間が編集するファイル。
   書き出しで整形が正規化されるため、コメントを保持する道具や書式を保つ構文木を使います。
-- 1回だけの切り出しや形の判定。
-  パーサや`jq`や`yq`で足ります。
+- コマンドラインで完結する、JSONやYAMLなどの読み取りや変換。
+  `prefer-jq`と`prefer-yq`に従って、`jq`や`yq`を使います。
+  このスキルが扱うのは、プログラムの中で変換を組み立てる場合です。
+- プログラムの中でも、1回だけの切り出しや形の判定。
+  パーサで足りるので、木までは作りません。
 - 入力が巨大で、流れのまま処理する必要がある場合。
   木を全部持つ形はメモリの面で不利になります。
