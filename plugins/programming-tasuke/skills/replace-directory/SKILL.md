@@ -130,7 +130,7 @@ Node.jsで書いた例です。
 他の言語でも同じ形になります。
 
 ```typescript
-import { chmod, mkdtemp, rename, rm } from "node:fs/promises";
+import { access, chmod, mkdtemp, rename, rm } from "node:fs/promises";
 import path from "node:path";
 
 function hasErrorCode(err: unknown, code: string): boolean {
@@ -178,6 +178,10 @@ async function replaceDirectory(
   const staging = await mkdtemp(`${resolved}.staging-`);
   try {
     await build(staging);
+    // 目印の無い内容へ置き換えると、次の置き換えが管理下と認めずに止まります。
+    await access(path.join(staging, marker)).catch((err: unknown) => {
+      throw new Error(`新しい内容に${marker}が無いので、置き換えません`, { cause: err });
+    });
     // `mkdtemp`は所有者だけが読み書きできる権限で作るので、対象に付ける権限へ揃えます。
     await chmod(staging, mode);
     await moveIntoPlace(staging, resolved);
@@ -217,6 +221,10 @@ async function assertReplaceable(target: string, marker: string): Promise<void> 
   }
 }
 ```
+
+新しい内容にも、同じ目印を入れておきます。
+目印の無い内容へ置き換えると、その置き換えは通りますが、次の置き換えからは目印が無いとして止まり続けます。
+入れ替える前に、用意したディレクトリが目印を持つことを確かめてください。
 
 この確認は、丸ごとの置き換えだけでなく、そのディレクトリへ書き込む全ての経路に掛けます。
 一部だけを書き換える経路が、確認をせずに無関係なディレクトリへ目印を書くと、
