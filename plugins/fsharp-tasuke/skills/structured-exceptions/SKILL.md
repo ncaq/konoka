@@ -228,7 +228,7 @@ let ``公開の例外は全て見本を持つ`` () =
 例外を宣言して見本を足し忘れると、見本を持つことを確かめるテストが落ちます。
 見本を足しても、整形に分岐を足していなければ、文面を確かめるテストが落ちます。
 ライブラリの例外は足し忘れを検出できないので、整形に分岐を足す時に見本も足します。
-`fakeFile`は[fsharp-tasuke:typed-path](../typed-path/SKILL.md)のテストの節にあります。
+`fakeFile`は[fsharp-tasuke:typed-path](../typed-path/SKILL.md)の[test.md](../typed-path/test.md)にあります。
 
 見本を持つことを確かめるテストが調べる範囲には、以下の限りがあります。
 

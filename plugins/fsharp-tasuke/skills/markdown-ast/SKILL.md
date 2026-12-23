@@ -43,7 +43,7 @@ open Markdig.Syntax.Inlines
 let private pipeline: MarkdownPipeline =
     MarkdownPipelineBuilder().UseFootnotes().UsePreciseSourceLocation().Build()
 
-/// 文書の中のリンクと画像の参照先を、書かれた順に並べる。
+/// 文書の中のリンクと画像の参照先を、リンクや画像の始まる位置の順に並べる。
 let linkUrls (markdown: string) : string list =
     Markdown.Parse(markdown, pipeline).Descendants<LinkInline>()
     // 脚注の本文は木の末尾へ移されるので、辿った順ではなく元の文字列の位置で並べる。
@@ -76,7 +76,7 @@ let linkUrls (markdown: string) : string list =
 `Descendants`が返す順は木を辿った順で、文書に書かれた順とは限りません。
 脚注の拡張は脚注の本文を木の末尾へ移すので、
 脚注の中のリンクは、文書の途中に書かれていても最後に返ります。
-書かれた順が要るなら、`Span`の`Start`で並べ替えます。
+始まる位置の順が要るなら、`Span`の`Start`で並べ替えます。
 
 拾った文字列の形の判定は、Markdigの仕事ではありません。
 参照先がURLのスキームで始まるかどうかのような判定は、
@@ -84,10 +84,12 @@ let linkUrls (markdown: string) : string list =
 
 ## Markdigが保証しないことは拾った結果で確かめる
 
-Markdigはどんな文字列も失敗せずに読みます。
+Markdigは文法の誤りでは失敗しません。
 閉じていないリンクは本文の文字として残り、定義の無いラベルを指す参照はリンクになりません。
 文法の誤りを例外として受け取ることはできないので、
 拾えるはずのものが拾えなかったことを誤りにしたいなら、拾った結果の側で確かめます。
+ただし、引用やリストの入れ子が深すぎる文書では`ArgumentException`になります。
+外から受け取った文書を読むなら、この例外をその文書の失敗として扱います。
 必須の見出しがあることや、拾ったリンクが空でないことを検査して、
 満たさなければその場で失敗させます。
 

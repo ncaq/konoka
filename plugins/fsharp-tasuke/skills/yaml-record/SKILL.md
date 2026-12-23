@@ -134,9 +134,15 @@ let parseSetting (yaml: string) : Setting =
 
             raise (SettingError(error.Start.Line, error.Start.Column, reason))
 
-    // 空の文書はnullとして読まれる。
-    if isNull (box raw) then
-        raise (MissingValues [ "name"; "port" ])
+    // 空の文書はnullとして読まれるので、何も書かれていない設定として扱う。
+    let raw: RawSetting =
+        if isNull (box raw) then
+            { Name = null
+              Port = None
+              Title = None
+              Tags = [||] }
+        else
+            raw
 
     let tags =
         raw.Tags |> Option.ofObj |> Option.map List.ofArray |> Option.defaultValue []
@@ -182,7 +188,7 @@ let private serializer: ISerializer =
     SerializerBuilder()
         .WithNamingConvention(HyphenatedNamingConvention.Instance)
         .ConfigureDefaultValuesHandling(DefaultValuesHandling.OmitNull)
-        .WithQuotingNecessaryStrings()
+        .WithQuotingNecessaryStrings(true)
         .Build()
 
 /// 設定をYAMLの文字列にする。
@@ -195,7 +201,12 @@ let formatSetting (setting: Setting) : string = serializer.Serialize setting
   YamlDotNetで`string`の欄へ読み戻せば同じ値に戻りますが、
   他の道具は真偽値や数値として読みます。
   `WithQuotingNecessaryStrings`で引用符を付けさせます。
-  それでも`yes`や日付の形の文字列のように引用符が付かないものがあるので、
+  引数に`true`を渡さないと、`yes`や`on`のように古い仕様で真偽値になる文字列には付きません。
+  `true`を渡すと、今度は`1e3`や`12e34`のような指数表記の文字列と、
+  `089`のように`0`で始まり`8`か`9`を含む数字の文字列に付かなくなります。
+  どちらでも、日付の形の文字列には付きません。
+  ハッシュやID、0埋めの番号のように、どんな値でも文字列として読ませたい欄には、
+  `[<YamlMember(ScalarStyle = ScalarStyle.DoubleQuoted)>]`を付けて、常に引用符で囲ませます。
   他の道具が読むファイルでは、書き出した結果をその道具に読ませて確かめます。
 - 判別共用体は、ケースの名前ではなく内部のプロパティの並びとして書かれます。
   書く前に文字列へ変換します。
