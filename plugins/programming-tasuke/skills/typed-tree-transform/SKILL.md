@@ -42,6 +42,12 @@ user-invocable: false
 書き戻すだけの値は、数値や日付へ無理に解釈しません。
 解釈しても書き戻すだけなら、表記の揺れを相手にする負担だけが増えます。
 
+リンクや画像のURLは例外で、書き戻すだけでも文字列のまま持たず、読む時にURLの型へ解釈します。
+外部から来たURLは、書き出しで記号をエスケープしても`javascript:`のようなスキームが残り、
+HTMLとして表示される生成物では、リンクを押した人のブラウザでスクリプトが動くためです。
+木に入れるのは、URLとして解釈できて、許可したスキームのものだけにします。
+通せなかったURLはリンクにせず、読み切れなかった部分と同じように報告してください。
+
 未知の項目を保つ必要がある形式では、
 専用の型へ読む時に未知の項目を落とさないようにします。
 専用の型に汎用の木のままの残りを持たせるなどして、書き出す時に戻せる形にしてください。
@@ -89,7 +95,8 @@ MarkdownのライブラリのASTには、専用の型で読んだ節を置く場
 ```typescript
 type Inline =
   | { kind: "text"; value: string }
-  | { kind: "link"; url: string; children: Inline[] }
+  // URLは文字列のまま持たず、`readUrl`を通ったものだけを持ちます。
+  | { kind: "link"; url: URL; children: Inline[] }
   | { kind: "footnoteReference"; label: string };
 
 // 汎用の木です。どの節もまずこの形へ読みます。
@@ -118,6 +125,15 @@ type Section =
 type Footnote = { label: string; children: Block[] };
 
 type Article = { title: string; sections: Section[]; footnotes: Footnote[] };
+
+const allowedProtocols: ReadonlySet<string> = new Set(["http:", "https:", "mailto:"]);
+
+// 外部から来たURLは、URLとして解釈できて、許可したスキームのものだけを通します。
+// 相対URLは、記事の場所を基準にして解決します。
+function readUrl(href: string, base: URL): URL | undefined {
+  const url = URL.parse(href, base);
+  return url != null && allowedProtocols.has(url.protocol) ? url : undefined;
+}
 
 // 節の選別は木の書き換えです。文字列には触れません。
 function dropSections(article: Article, drop: (section: Section) => boolean): Article {
