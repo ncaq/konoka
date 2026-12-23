@@ -87,15 +87,22 @@ type Block =
   // 木で表せない書き方を、書き出す文字列のまま持つ逃げ道です。
   | { kind: "raw"; markdown: string };
 
+// 同じ名前の項目が並んでも落とさないように、項目は配列で持ちます。
+// 値は書き戻すだけなので解釈しません。
+type Field = { name: string; value: Inline[] };
+
 type Section =
-  // 専用の型で読めた節です。値は書き戻すだけなので解釈しません。
-  | { kind: "profile"; name: string; fields: Map<string, Inline[]> }
+  // 専用の型で読めた節です。項目として読めなかった残りは、落とさずに汎用の木のまま`rest`へ持ちます。
+  | { kind: "profile"; name: string; fields: Field[]; rest: Block[] }
   // 汎用のまま残すのが正常な節です。
   | { kind: "generic"; blocks: Block[] }
   // 専用の型で読もうとして失敗した節です。理由を添えて汎用のまま残します。
   | { kind: "unreadable"; reason: string; blocks: Block[] };
 
-type Article = { title: string; sections: Section[] };
+// 脚注の定義です。同じラベルの`footnoteReference`と対になります。
+type Footnote = { label: string; children: Block[] };
+
+type Article = { title: string; sections: Section[]; footnotes: Footnote[] };
 
 // 節の選別は木の書き換えです。文字列には触れません。
 function dropSections(article: Article, drop: (section: Section) => boolean): Article {
@@ -113,6 +120,7 @@ function unreadableReasons(article: Article): string[] {
 Markdownへの書き出しは、`Article`を受け取る関数を1つだけ用意して、最後に呼びます。
 複数の記事を1つにまとめる時は、書き出した文字列ではなく`Article`を繋ぎ、
 脚注のラベルはその段で通し番号へ振り直します。
+参照と定義の両方が木の上にあるので、対応を保ったまま振り直せます。
 
 ## 対象外
 
