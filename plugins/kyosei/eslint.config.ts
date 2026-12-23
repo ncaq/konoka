@@ -31,7 +31,6 @@ const config: ReturnType<typeof defineConfig> = defineConfig(
   // `gitignoreResolution: true`でignoreファイル自身からの相対パスとして解決する、
   // 本来のgitignore挙動にします。
   includeIgnoreFile(gitignorePath, { gitignoreResolution: true }),
-  eslintConfigPrettier, // prettierと競合しないようにします。
   importPluginConfig.recommended, // importの推奨プリセット。
   importPluginConfig.typescript, // importのTypeScript向け推奨プリセット。
   {
@@ -155,6 +154,9 @@ const config: ReturnType<typeof defineConfig> = defineConfig(
       "n/prefer-global/process": ["error", "never"],
     },
   },
+  // prettierと競合するルールを無効にします。
+  // flat configでは後の設定が優先されるため、他の設定より後に置く必要があります。
+  eslintConfigPrettier,
 );
 // ESLintの設定をエクスポート。
 // 型アノテーションとdefault exportが両立できないため分けています。
