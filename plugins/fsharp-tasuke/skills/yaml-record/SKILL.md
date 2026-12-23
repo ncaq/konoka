@@ -35,6 +35,8 @@ YamlDotNetは引数の無いコンストラクタで値を作ってから項目�
 
 - 書かれていなくてもよい項目は`option`型にします。
   書かれていなければ`None`になります。
+- `int`や`bool`のような値型の項目は、必須でも`option`型で受けます。
+  値型の欄は書かれていないと`0`や`false`になり、そう書かれた場合と区別できないためです。
 - リストは配列で受けます。
   F#のリストも読めますが、書かれていない時に空のリストではなく`null`になり、
   パターンマッチや`List`の関数へ渡した所で`NullReferenceException`になります。
@@ -79,6 +81,9 @@ YamlDotNetが返すレコードは、F#の型が約束することを満たし�
 - 書かれていない項目は失敗にならず、`string`や配列の欄は`null`のまま返ります。
   `WithEnforceNullability`を付けても、書かれていない項目は検出されません。
   検出されるのは`null`と明示して書かれた項目だけで、`option`型の欄に書かれた`null`まで失敗になります。
+- `int`や`bool`のような値型の欄は、書かれていないと`0`や`false`になります。
+  キーだけを書いて値を書かなかった場合も同じです。
+  `option`型で受けていれば、どちらも`None`になります。
 - リストの要素も同じです。
   `-`だけを書いて値を書かなかった要素は、`string`の配列の中の`null`として返ります。
 - 空の文書やコメントだけの文書は、レコードそのものが`null`として返ります。
@@ -97,12 +102,14 @@ YamlDotNetが返すレコードは、F#の型が約束することを満たし�
 [<CLIMutable>]
 type RawSetting =
     { Name: string
+      Port: int option
       Title: string option
       Tags: string array }
 
 /// 検証を済ませた設定。
 type Setting =
     { Name: string
+      Port: int
       Title: string option
       Tags: string list }
 
@@ -131,6 +138,11 @@ let parseSetting (yaml: string) : Setting =
     elif String.IsNullOrWhiteSpace raw.Name then
         raise (SettingError(1L, 1L, "nameがありません"))
     else
+        // intの欄で受けると、書かれていない時の0と書かれた0を区別できないので、optionで受けて確かめる。
+        let port =
+            raw.Port
+            |> Option.defaultWith (fun () -> raise (SettingError(1L, 1L, "portがありません")))
+
         let tags =
             raw.Tags |> Option.ofObj |> Option.map List.ofArray |> Option.defaultValue []
 
@@ -139,6 +151,7 @@ let parseSetting (yaml: string) : Setting =
             raise (SettingError(1L, 1L, "tagsに空の要素があります"))
         else
             { Name = raw.Name
+              Port = port
               Title = raw.Title
               Tags = tags }
 ```
