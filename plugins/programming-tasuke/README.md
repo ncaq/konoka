@@ -21,6 +21,7 @@ General-purpose programming guidance for AI coding assistants.
 - JSONやYAMLの処理
 - 文書や構造化データの変換の組み立て方
 - 保存したPIDへのシグナルの送り方
+- ディレクトリの丸ごとの置き換え方
 - sopsで暗号化されたシークレットの取り扱い
 - 外部のAPIやライブラリの挙動の確かめ方
 
@@ -71,6 +72,7 @@ Claudeが関連するコンテキストを検出すると自動的に参照す�
 | `non-vacuous-check`        | 検査が通っていても何も見ていない形を避け、対象が空でないことと読み先を確かめる                   |
 | `prefer-jq`                | JSONの読み取りや変換にPythonなどではなく`jq`を使う                                               |
 | `prefer-yq`                | YAMLやXMLやTOMLやCSVの読み取りや変換に`yq`を使う                                                 |
+| `replace-directory`        | ディレクトリの丸ごとの置き換えはアトミックな交換を優先し、消す前に自分の管理下かを確かめる       |
 | `signal-saved-pid`         | 保存したPIDへシグナルを送る前に、そのプロセスがまだ動いていて同じプロセスかを確かめる            |
 | `sops`                     | sopsで暗号化されたシークレットを会話に出さず、復号できない環境でも`.envrc`を止めない             |
 | `test`                     | テストコードを安易に変更しない、テストデータに依存した実装をしない                               |
