@@ -42,13 +42,13 @@ F#で例外的な失敗を表すときは、
 /// 空の一覧のまま進むと、既存の一覧を空で上書きするので止める。
 exception EntriesNotFound of page: string
 
-/// 一覧のページから項目を読み取る。
+/// 1行に1項目を書いた一覧のページから項目を読み取る。空行と`#`で始まる行は飛ばす。
 /// 1件も読み取れなければEntriesNotFoundを送出する。
-let parseEntries (page: string) (markdown: string) : string list =
+let parseEntries (page: string) (text: string) : string list =
     let entries =
-        markdown.Split '\n'
-        |> Array.filter (fun line -> line.StartsWith("- ", StringComparison.Ordinal))
-        |> Array.map (fun line -> line.Substring 2)
+        text.Split '\n'
+        |> Array.map _.Trim()
+        |> Array.filter (fun line -> line <> "" && not (line.StartsWith '#'))
         |> List.ofArray
 
     if List.isEmpty entries then
@@ -328,7 +328,7 @@ F#の例外はフィールドが等しければ等しいので、期待する例
 [<Fact>]
 let ``項目が1件も無い一覧は読み取りを止める`` () =
     let error =
-        Assert.Throws<Index.EntriesNotFound>(fun () -> Index.parseEntries "一覧" "見出しだけ" |> ignore)
+        Assert.Throws<Index.EntriesNotFound>(fun () -> Index.parseEntries "一覧" "# 見出しだけ" |> ignore)
 
     Assert.Equal(Index.EntriesNotFound "一覧", error)
 ```

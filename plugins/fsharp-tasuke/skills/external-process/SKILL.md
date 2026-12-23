@@ -71,12 +71,15 @@ open CliWrap.Buffered
 /// 外部のコマンドが0以外で終了した時の、コマンドの名前と終了コードと標準エラー出力。
 exception CommandFailed of command: string * exitCode: int * stderr: string
 
+/// 外部のコマンドが打ち切り時間までに終了しなかった時の、コマンドの名前と打ち切り時間。
+exception CommandTimedOut of command: string * timeout: TimeSpan
+
 /// コマンドの完了をこれ以上待たない打ち切り時間。
 /// 通常は数秒で終わるコマンドなので、応答が無くなったと判断できる長さにする。
 let private timeout: TimeSpan = TimeSpan.FromMinutes 1.
 
 /// コマンドを起動して、標準出力を返す。
-/// 0以外で終了したらCommandFailedを、打ち切り時間を超えたらTimeoutExceptionを送出する。
+/// 0以外で終了したらCommandFailedを、打ち切り時間を超えたらCommandTimedOutを送出する。
 /// コマンドが見つからない時は、起動しようとしたパスをメッセージに持つWin32Exceptionがそのまま届く。
 let run (command: string) (arguments: string list) : Task<string> =
     task {
@@ -97,7 +100,7 @@ let run (command: string) (arguments: string list) : Task<string> =
                 return raise (CommandFailed(command, result.ExitCode, result.StandardError))
         // 打ち切ったプロセスはCliWrapが終了させる。
         with :? OperationCanceledException ->
-            return raise (TimeoutException $"%s{command}が%.0f{timeout.TotalSeconds}秒以内に終了しませんでした")
+            return raise (CommandTimedOut(command, timeout))
     }
 ```
 

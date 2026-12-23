@@ -113,11 +113,14 @@ type Setting =
       Title: string option
       Tags: string list }
 
-/// 設定を読めなかった時の、行と桁と理由。
+/// YAMLとして読めなかった時の、行と桁と、YamlDotNetが返した理由。
 exception SettingError of line: int64 * column: int64 * reason: string
 
+/// 値が要るのに書かれていない項目の名前の一覧。
+exception MissingValues of names: string list
+
 /// YAMLの文字列を設定として読む。
-/// YAMLとして読めない時と、必須の項目が欠けている時は、SettingErrorを送出する。
+/// YAMLとして読めない時はSettingErrorを、値が欠けている時はMissingValuesを送出する。
 let parseSetting (yaml: string) : Setting =
     let raw =
         try
@@ -133,27 +136,29 @@ let parseSetting (yaml: string) : Setting =
 
     // 空の文書はnullとして読まれる。
     if isNull (box raw) then
-        raise (SettingError(1L, 1L, "設定が空です"))
-    // 書かれていない項目はnullのまま返るので、必須の項目はここで確かめる。
-    elif String.IsNullOrWhiteSpace raw.Name then
-        raise (SettingError(1L, 1L, "nameがありません"))
-    else
-        // intの欄で受けると、書かれていない時の0と書かれた0を区別できないので、optionで受けて確かめる。
-        let port =
-            raw.Port
-            |> Option.defaultWith (fun () -> raise (SettingError(1L, 1L, "portがありません")))
+        raise (MissingValues [ "name"; "port" ])
 
-        let tags =
-            raw.Tags |> Option.ofObj |> Option.map List.ofArray |> Option.defaultValue []
+    let tags =
+        raw.Tags |> Option.ofObj |> Option.map List.ofArray |> Option.defaultValue []
 
-        // 値を書かなかったリストの要素もnullとして読まれる。
-        if List.exists String.IsNullOrWhiteSpace tags then
-            raise (SettingError(1L, 1L, "tagsに空の要素があります"))
-        else
-            { Name = raw.Name
-              Port = port
-              Title = raw.Title
-              Tags = tags }
+    // 書かれていない項目はnullやNoneのまま返るので、必須の項目はここで確かめる。
+    // 利用者が一度に直せるように、最初の1件で止めずに全て集める。
+    let missing =
+        [ if String.IsNullOrWhiteSpace raw.Name then
+              "name"
+          if Option.isNone raw.Port then
+              "port"
+          // 値を書かなかったリストの要素もnullとして読まれる。
+          if List.exists String.IsNullOrWhiteSpace tags then
+              "tags" ]
+
+    match missing, raw.Port with
+    | [], Some port ->
+        { Name = raw.Name
+          Port = port
+          Title = raw.Title
+          Tags = tags }
+    | _ -> raise (MissingValues missing)
 ```
 
 読めなかった時は`YamlException`が送出されます。
