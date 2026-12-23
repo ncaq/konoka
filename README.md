@@ -87,6 +87,7 @@ home-managerの切り替えが既存のファイルとの衝突で止まりま�
   設定を全て移しても、生成される`settings.json`は元のファイルと同じ内容にはならないので、
   元のファイルを残したままでは衝突します。
   `settings.json`は読み取り専用になり、Claude Codeからは書き換えられなくなります。
+  移した値は`/nix/store`に書き出されて他のユーザからも読めるので、秘密情報は移さないでください。
 - `programs.claude-code.mutableSettings = true`にします。
   宣言した値が、切り替えのたびに既存の`settings.json`へマージされます。
   宣言をやめた値はファイルに残るので、
