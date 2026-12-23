@@ -117,13 +117,16 @@ Markdigはどんな文字列も失敗せずに読みます。
 ```fsharp
 /// 参照先をMarkdownの表記にする。
 /// そのまま書いて同じ参照先として読み直せるならそのまま書き、
-/// 空白や括弧を含むなどで読み直せなければ、山括弧で囲んでエスケープする。
+/// 空の参照先や、空白や括弧を含む参照先のように読み直せなければ、山括弧で囲んでエスケープする。
 /// 改行を含む参照先のように、どちらの表記でも書けなければArgumentExceptionを送出する。
 let private formatUrl (url: string) : string =
+    // 表記は参照先を別の行で定義する側にも書き込むので、定義の形でも確かめる。
     let readsBack (notation: string) : bool =
-        Markdown.Parse($"[x](%s{notation})", pipeline).Descendants<LinkInline>()
-        |> Seq.tryExactlyOne
-        |> Option.exists (fun link -> link.Url = url)
+        [ $"[x](%s{notation})"; $"[x]\n\n[x]: %s{notation}" ]
+        |> List.forall (fun document ->
+            Markdown.Parse(document, pipeline).Descendants<LinkInline>()
+            |> Seq.tryExactlyOne
+            |> Option.exists (fun link -> link.Url = url))
 
     let escaped =
         url.Replace("&", "&amp;").Replace("\\", "\\\\").Replace("<", "\\<").Replace(">", "\\>")
@@ -172,6 +175,8 @@ let rewriteUrls (rewrite: string -> string) (markdown: string) : string =
 
 書き戻す表記は、読み直して同じ参照先になることで確かめます。
 空白を含む参照先や、括弧の対応が取れていない参照先は、そのまま書くとリンクとして読まれません。
+インラインの形と、参照先を別の行で定義する形の、両方で確かめます。
+空の参照先は`[表示名]()`とは書けても、定義の側には`<>`としか書けないためです。
 
 ## テスト
 
