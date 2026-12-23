@@ -74,6 +74,7 @@ test("参照は全て出典を持つ", () => {
 
 テストでは、両方向の組み合わせで読み先を固定します。
 読まれる側だけに問題がある入力では落ち、読まれない側だけに問題がある入力では通ることを確かめます。
+上書きが無い時のように、選ぶ処理がもう一方へ進む入力でも、進んだ先が読まれることを確かめます。
 
 ```typescript
 // 実行時に読む本文を選ぶ関数です。`brokenLinks`もこの関数で対象を選びます。
@@ -88,10 +89,18 @@ test("読まれない本文のリンク切れは指摘しない", () => {
   const skill: Skill = { base: "[詳細](missing.md)", override: "リンクなし" };
   assert.deepEqual(brokenLinks(skill), []);
 });
+
+test("上書きが無ければ元の本文のリンク切れを検出する", () => {
+  const skill: Skill = { base: "[詳細](missing.md)" };
+  assert.deepEqual(brokenLinks(skill), ["missing.md"]);
+});
 ```
 
 どちらの本文にも正しいリンクだけを書いたテストでは、読み先を固定できません。
 `brokenLinks`が`base`だけを見ていても、両方を見ていても通るためです。
+
+上書きがある入力だけでも足りません。
+`brokenLinks`が`override`だけを見て`base`を一度も読まなくても通るためです。
 
 ## 実ファイルが見える場所に検査を置く
 
