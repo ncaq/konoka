@@ -117,7 +117,8 @@ type Block =
 // 値は書き戻すだけなので解釈しません。
 type Field = { name: string; value: Inline[] };
 
-// 項目として読めなかった残りは、落とさずに汎用の木のまま、元の並び順の位置に持ちます。
+// 項目の間の段落のように、項目ではないのが正常な残りは、汎用の木のまま元の並び順の位置に持ちます。
+// 項目を読もうとして失敗した時は、`other`へ入れずに節ごと`unreadable`にします。
 type ProfileItem = { kind: "field"; field: Field } | { kind: "other"; block: Block };
 
 type Section =
@@ -137,6 +138,7 @@ const allowedProtocols: ReadonlySet<string> = new Set(["http:", "https:", "mailt
 
 // 外部から来たURLは、URLとして解釈できて、許可したスキームのものだけを通します。
 // 相対URLは、記事の場所を基準にして解決します。
+// 例なので、`#section`のような文書の中へのリンクを別のケースに分けることは省いています。
 function readUrl(href: string, base: URL): URL | undefined {
   const url = URL.parse(href, base);
   return url != null && allowedProtocols.has(url.protocol) ? url : undefined;
