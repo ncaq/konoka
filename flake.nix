@@ -490,17 +490,22 @@
                 inherit (homeConfiguration.config.programs) claude-code opencode;
               in
               assert lib.assertMsg (
-                claude-code.plugins != [ ] && claude-code.plugins != { }
-              ) "konokaプラグインがprograms.claude-code.pluginsへ接続されていません";
+                (claude-code.settings.env.CLAUDE_CODE_PLUGIN_DIRS or "") != ""
+              ) "konokaプラグインがCLAUDE_CODE_PLUGIN_DIRSへ接続されていません";
               assert lib.assertMsg (opencode.skills ? commit) "konokaのスキルがprograms.opencode.skillsへ展開されていません";
-              pkgs.runCommand "home-manager-module" { } ''
+              pkgs.runCommand "home-manager-module" { nativeBuildInputs = [ pkgs.jq ]; } ''
                 generation=${homeConfiguration.activationPackage}
                 # OpenCode側: 代表スキルがホームへ展開されている。
                 test -e "$generation/home-files/.config/opencode/skills/commit/SKILL.md"
-                # Claude Code側: 代表プラグインがpersonal pluginとして`~/.claude/skills/`へ配置され、
-                # konokaのビルド済みパッケージを指している。
-                test "$(readlink -f "$generation/home-files/.claude/skills/commit/.claude-plugin/plugin.json")" \
-                  = "${pluginPackages.commit}/.claude-plugin/plugin.json"
+                # Claude Code側: 代表プラグインのビルド済みパッケージが、
+                # ホームへ展開される設定の`CLAUDE_CODE_PLUGIN_DIRS`に並んでいて、プラグインとして読める。
+                jq --exit-status --arg plugin "${pluginPackages.commit}" \
+                  '.env.CLAUDE_CODE_PLUGIN_DIRS | split(":") | any(. == $plugin)' \
+                  "$generation/home-files/.claude/settings.json"
+                test -e "${pluginPackages.commit}/.claude-plugin/plugin.json"
+                # 同じプラグインを`~/.claude/skills/`にも置くと、
+                # そちらが読み込めなかったプラグインとして表示されるので、置いていないことを確かめる。
+                test ! -e "$generation/home-files/.claude/skills/commit"
                 touch $out
               '';
 

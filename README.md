@@ -56,7 +56,8 @@ flakeのパッケージはビルド生成物(`dist/`や`target/release/`)を同�
 }
 ```
 
-- `konoka.claude-code.enable`は全プラグインを`programs.claude-code.plugins`へ追加します
+- `konoka.claude-code.enable`は全プラグインを`programs.claude-code.settings`の`env`の`CLAUDE_CODE_PLUGIN_DIRS`へ並べます。
+  同じ名前のプラグインをマーケットプレイスからインストールしていても、ビルド済みのプラグインが優先されます
 - `konoka.opencode.enable`は各プラグインのスキルをフラットに展開して`programs.opencode.skills`へ追加し、
   スキルの埋め込みコマンドを呼び出せるようにプラグインの`bin/`を`programs.opencode.extraPackages`へ追加します
 
