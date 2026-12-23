@@ -108,6 +108,8 @@ let private describeOne (error: exn) : (string * exn option) option =
                 $"%s{path.PathDisplay}: 実在しない名前を参照しています: %s{joined}")
 
         Some(String.concat "\n" lines, None)
+    | :? HttpRequestException as requestError when requestError.StatusCode.HasValue ->
+        Some($"接続先がHTTP %d{int requestError.StatusCode.Value}で失敗を返しました。接続先のURLと認証情報を確かめてください。", None)
     | :? HttpRequestException as requestError -> Some($"通信に失敗しました。接続を確かめてください: %s{requestError.Message}", None)
     | _ -> None
 
@@ -210,7 +212,8 @@ let private samples: (exn * string) list =
       Link.UnknownReferences [ cache, [ "a"; "b" ] ], $"%s{cache.PathDisplay}: 実在しない名前を参照しています: a, b"
       Build.BuildFailed("全体", Build.BuildFailed("目次", Index.EntriesNotFound "一覧")),
       "全体:\n目次:\n一覧から項目を1件も読み取れませんでした。ページの形が変わっていないかを確かめてください。"
-      HttpRequestException "接続を拒否されました", "通信に失敗しました。接続を確かめてください: 接続を拒否されました" ]
+      HttpRequestException "接続を拒否されました", "通信に失敗しました。接続を確かめてください: 接続を拒否されました"
+      HttpRequestException("見つかりません", null, HttpStatusCode.NotFound), "接続先がHTTP 404で失敗を返しました。接続先のURLと認証情報を確かめてください。" ]
 
 [<Fact>]
 let ``見本の例外は決めた文面になる`` () =
