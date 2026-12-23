@@ -12,6 +12,7 @@ General-purpose programming guidance for AI coding assistants.
 - エラー処理
 - HTTPのステータスの判定
 - テスト方針
+- 何も見ないまま通る検査の避け方
 - 設定を足す基準
 - 前提に反するものの扱い
 - `.gitignore`の生成
@@ -63,6 +64,7 @@ Claudeが関連するコンテキストを検出すると自動的に参照す�
 | `http-status`            | HTTPのステータスは期待する成功と既知の失敗だけを判定して、それ以外は不明として扱う     |
 | `naming-rule`            | `common`や`util`など意味のない単語の禁止、原形単数の推奨                               |
 | `no-section-comment`     | ファイルや関数の中を区切りのコメントで分けず、関数やモジュールに分けて名前で表す       |
+| `non-vacuous-check`      | 検査が通っていても何も見ていない形を避け、対象が空でないことと読み先を確かめる         |
 | `prefer-jq`              | JSONの読み取りや変換にPythonなどではなく`jq`を使う                                     |
 | `prefer-yq`              | YAMLやXMLやTOMLやCSVの読み取りや変換に`yq`を使う                                       |
 | `signal-saved-pid`       | 保存したPIDへシグナルを送る前に、そのプロセスがまだ動いていて同じプロセスかを確かめる  |
