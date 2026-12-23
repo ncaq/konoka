@@ -80,7 +80,9 @@ HTMLとして表示される生成物では、リンクを押した人のブラ�
 脚注のラベル、見出しの深さ、idの重なりのように全体でしか決まらないものは、
 断片ごとに決めず、木を繋ぐ段で決めます。
 断片ごとに文字列で作ると衝突しますが、
-繋いでから1回で振り直せば衝突しません。
+木の上で全体を見て1回で振り直せば衝突しません。
+ラベルで参照と定義を結び付けている場合は、断片ごとに一意な値へ付け替えてから繋ぎます。
+同じラベルのまま繋ぐと、どの参照がどの定義のものか分からなくなるためです。
 どこからも参照されなくなった定義を取り除くような後始末も、同じ段にまとめます。
 
 ## 例
@@ -90,8 +92,9 @@ TypeScriptで書いた、HTMLの記事を読んでMarkdownへ書き出す変換�
 他の言語や形式でも同じ形になります。
 
 入力のDOMは変換の対象にしません。
-MarkdownのライブラリのASTには、専用の型で読んだ節を置く場所がありません。
-そのため、間に置く木を自前で定義しています。
+MarkdownのライブラリのASTは、標準のノードに専用の型で読んだ節を置く場所がありません。
+ノードを拡張できるライブラリもありますが、
+変換を書き出しのライブラリに依存させないために、間に置く木を自前で定義しています。
 
 ```typescript
 type Inline =
@@ -114,9 +117,12 @@ type Block =
 // 値は書き戻すだけなので解釈しません。
 type Field = { name: string; value: Inline[] };
 
+// 項目として読めなかった残りは、落とさずに汎用の木のまま、元の並び順の位置に持ちます。
+type ProfileItem = { kind: "field"; field: Field } | { kind: "other"; block: Block };
+
 type Section =
-  // 専用の型で読めた節です。項目として読めなかった残りは、落とさずに汎用の木のまま`rest`へ持ちます。
-  | { kind: "profile"; name: string; fields: Field[]; rest: Block[] }
+  // 専用の型で読めた節です。
+  | { kind: "profile"; name: string; items: ProfileItem[] }
   // 汎用のまま残すのが正常な節です。
   | { kind: "generic"; blocks: Block[] }
   // 専用の型で読もうとして失敗した節です。理由を添えて汎用のまま残します。
@@ -142,7 +148,8 @@ function dropSections(article: Article, drop: (section: Section) => boolean): Ar
   return { ...article, sections: article.sections.filter((section) => !drop(section)) };
 }
 
-// 報告するのは、読もうとして失敗した節だけです。
+// 汎用のまま残すのが正常な節は報告せず、読もうとして失敗した節だけを報告します。
+// 例なので、`readUrl`が通さなかったURLの報告は省いています。
 function unreadableReasons(article: Article): string[] {
   return article.sections.flatMap((section) =>
     section.kind === "unreadable" ? [section.reason] : [],
@@ -154,6 +161,7 @@ Markdownへの書き出しは、`Article`を受け取る関数を1つだけ用�
 この関数は`Article`をMarkdownのライブラリのASTへ写すだけにして、文字列にするのはライブラリに任せます。
 記法のエスケープを自前で書くと、形式の境界条件で間違えやすいためです。
 複数の記事を1つにまとめる時は、書き出した文字列ではなく`Article`を繋ぎます。
+脚注のラベルは、繋ぐ前に記事ごとに一意な値へ付け替えておきます。
 
 脚注は、書き出す前に1回だけ整えます。
 節や他の脚注から辿れなくなった定義を取り除いてから、ラベルを通し番号へ振り直します。
