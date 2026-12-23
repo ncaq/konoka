@@ -122,7 +122,7 @@ let run (command: string) (arguments: string list) : Task<string> =
 名前だけを渡しません。
 そこに置かれた同じ名前のファイルが、利用者の権限で実行されるためです。
 `PATH`の絶対パスの要素から自分で探して、見つけた絶対パスの`PathExport`を`Wrap`へ渡します。
-`Paths.parseRelativeFile`と`Paths.resolveDirectory`は[fsharp-tasuke:typed-path](../typed-path/SKILL.md)にあります。
+`Paths.parseRelativeFile`は[fsharp-tasuke:typed-path](../typed-path/SKILL.md)にあります。
 
 ```fsharp
 open System.IO
@@ -155,8 +155,13 @@ let findInPath (command: string) : IAbsoluteFilePath option =
     |> Option.defaultValue [||]
     // 相対パスの要素はカレントディレクトリから解決されるので、探す場所に含めない。
     |> Seq.filter Path.IsPathFullyQualified
+    // PATHは利用者の環境が決める値なので、プログラムの中のパスとは違って名前の検査をしないPathOptions.Noneで読む。
+    // 読めない要素も、実行できないファイルと同じように飛ばして次の要素を探す。
     // `//`のような表記の揺れで読み込みに失敗しないように、正規化してから読む。
-    |> Seq.map (fun directory -> Paths.resolveDirectory (Path.GetFullPath directory) + file)
+    |> Seq.choose (fun directory ->
+        match DirectoryPath.TryParseAbsolute(Path.GetFullPath directory, PathOptions.None) with
+        | true, parsed -> Some(parsed + file)
+        | false, _ -> None)
     // 実行できないファイルは、名前だけを渡した時と同じように飛ばして次の要素を探す。
     |> Seq.tryFind isExecutable
 ```
