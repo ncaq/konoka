@@ -23,10 +23,11 @@ describe("konokaEdit", () => {
         const defect = Cause.findDefect(exit.cause);
         expect(Result.isSuccess(defect)).toBe(true);
         if (Result.isSuccess(defect)) {
-          const message = String(defect.success);
-          expect(message).toContain("EditorFailedError: Editor command");
-          expect(message).toContain("false");
-          expect(message).toContain("failed with exit code 1.");
+          // 起動したコマンド全体が表示されることを確かめます。
+          const command = `sh -c 'false "$@"' konoka-editor /tmp/konoka-editor-test-arg`;
+          expect(String(defect.success)).toContain(
+            `EditorFailedError: Editor command "${command}" failed with exit code 1.`,
+          );
         }
       }
     }).pipe(
