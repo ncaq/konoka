@@ -46,14 +46,18 @@ export function buildEditorInvocation(
 }
 
 /**
- * テキストエディタを起動するためのコマンドを構築して返します。
+ * 引数のファイルをテキストエディタで開くためのコマンドを構築して返します。
+ *
+ * このファイルは同じ内容を複数のプラグインに置いています。
+ * プラグインはそれぞれ単独でインストールされるので、プラグインの外のファイルを参照できないためです。
+ * 内容がずれると`flake.nix`の`duplicated-files-sync`チェックが失敗します。
  */
 export function getEditor(
-  commitEditmsgPath: string,
+  editmsgPath: string,
 ): Effect.Effect<ChildProcess.StandardCommand, PlatformError> {
   return Effect.gen(function* () {
     const editor = yield* editorCommand;
-    const [executable, ...args] = buildEditorInvocation(editor, commitEditmsgPath);
+    const [executable, ...args] = buildEditorInvocation(editor, editmsgPath);
     const cmd = ChildProcess.make(executable, args, {
       stdin: "inherit",
       stdout: "inherit",
