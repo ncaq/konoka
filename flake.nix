@@ -597,39 +597,21 @@
                         lib.groupBy (t: t.server) (mcpTools path)
                       )
                     );
-                # 読み取り専用ではないGitHub MCPのツールのうち、スキルが手順で使うために許可するもの。
-                # ここに無いスキルは読み取り専用ツールだけを許可する。
-                githubWriteTools = {
-                  "plugins/pr/skills/pr/SKILL.md" = [
-                    "create_pull_request"
-                    "issue_write"
-                  ];
-                };
+                # スキルが許可するGitHub MCPのツールは読み取り専用のものだけで、
+                # 書き込みは補助コマンドがGitHub APIを直接呼んで行う。
+                # 全てのスキルの一覧が一致することを確かめるので、
+                # 一部のスキルにだけ書き込みツールが足された場合もここで検出できる。
                 githubTools =
                   path: toolNames (builtins.filter (t: t.plugin == "" && t.server == "github") (mcpTools path));
-                githubReadTools =
-                  path: lib.subtractLists (githubWriteTools.${relativePath path} or [ ]) (githubTools path);
                 githubSkills = builtins.filter (path: githubTools path != [ ]) skills;
               in
               # 抽出が空になったまま成功しないように、対象が見つかっていることを確かめる。
               assert lib.assertMsg (githubSkills != [ ]) "GitHub MCPのツールを許可するスキルが見つかりません";
-              assert lib.all (
-                path:
-                let
-                  missing = lib.subtractLists (githubTools path) (githubWriteTools.${relativePath path} or [ ]);
-                in
-                lib.assertMsg (
-                  missing == [ ]
-                ) "${relativePath path}: 許可するはずのGitHub MCPの書き込みツールがありません: [${toString missing}]"
-              ) githubSkills;
-              assert lib.assertMsg (lib.all (rel: builtins.elem rel (map relativePath githubSkills)) (
-                lib.attrNames githubWriteTools
-              )) "githubWriteToolsにGitHub MCPのツールを許可しないスキルがあります";
               assert lib.all assertServers skills;
               assert lib.all (
                 path:
-                lib.assertMsg (githubReadTools path == githubReadTools (builtins.head githubSkills))
-                  "${relativePath path}: GitHub MCPの読み取り専用ツールの一覧が${relativePath (builtins.head githubSkills)}と一致しません。${describeDiff (githubReadTools (builtins.head githubSkills)) (githubReadTools path)}"
+                lib.assertMsg (githubTools path == githubTools (builtins.head githubSkills))
+                  "${relativePath path}: GitHub MCPのツールの一覧が${relativePath (builtins.head githubSkills)}と一致しません。${describeDiff (githubTools (builtins.head githubSkills)) (githubTools path)}"
               ) githubSkills;
               pkgs.runCommand "allowed-tools-sync" { } "touch $out";
 

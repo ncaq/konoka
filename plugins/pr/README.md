@@ -39,7 +39,9 @@ Claude Codeで以下を実行します。
   表示に`show-editmsg`を使うため、
   プラグインの依存関係として指定しています。
 - [GitHub CLI(`gh`)](https://cli.github.com/) (`gh repo view`、`gh label list`で使用)
-- 認証済みのGitHub MCPサーバ (PR作成、アサイン、ラベル設定で利用)
+- GitHubの認証情報 (PR作成、アサイン、ラベル設定で利用)。
+  詳しくは[GitHubの認証](#githubの認証)を参照してください。
+- 認証済みのGitHub MCPサーバ (過去のPRの参照、アサインするユーザの取得で利用)
 - リモートにブランチをpushできるgit設定
 
 ## セットアップ
@@ -84,6 +86,28 @@ echo $XDG_RUNTIME_DIR
 自分の所有する実ディレクトリで他のユーザから書き込めないことを検証します。
 検証に失敗した場合は、他のユーザに先回りで作成された恐れがあるので、
 何も書き込まずにエラーで終了します。
+
+### GitHubの認証
+
+PRの作成と、アサインとラベルの設定は、
+[octokit.js](https://github.com/octokit/octokit.js)でGitHub APIを直接呼び出して行います。
+GitHub MCPサーバに書き込みの権限を与える必要はありません。
+
+トークンは以下の環境変数から探し、
+どれも設定されていなければ`gh auth token`でGitHub CLIから取得します。
+GitHub CLIにログインしていれば設定は不要です。
+
+- `GH_ENTERPRISE_TOKEN`
+- `GH_TOKEN`
+- `GITHUB_API_TOKEN`
+- `GITHUB_ENTERPRISE_TOKEN`
+- `GITHUB_PAT`
+- `GITHUB_PERSONAL_ACCESS_TOKEN`
+- `GITHUB_TOKEN`
+- `INPUT_GITHUB_TOKEN`
+
+github.com以外のGitHubを使う場合は、
+`GITHUB_API_URL`、`GITHUB_SERVER_URL`、`GH_HOST`のいずれかで接続先を指定してください。
 
 ### コンパイルキャッシュ
 
