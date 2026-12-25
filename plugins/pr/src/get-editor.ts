@@ -1,3 +1,11 @@
+/**
+ * ファイルをテキストエディタで開くためのコマンドを構築するモジュール。
+ *
+ * このファイルは同じ内容を複数のプラグインに置いています。
+ * プラグインはそれぞれ単独でインストールされるので、プラグインの外のファイルを参照できないためです。
+ * 内容がずれると`flake.nix`の`duplicated-files-sync`チェックが失敗します。
+ */
+
 import { Config, Effect } from "effect";
 import type { PlatformError } from "effect/PlatformError";
 import { ChildProcess } from "effect/process";
@@ -47,10 +55,6 @@ export function buildEditorInvocation(
 
 /**
  * 引数のファイルをテキストエディタで開くためのコマンドを構築して返します。
- *
- * このファイルは同じ内容を複数のプラグインに置いています。
- * プラグインはそれぞれ単独でインストールされるので、プラグインの外のファイルを参照できないためです。
- * 内容がずれると`flake.nix`の`duplicated-files-sync`チェックが失敗します。
  */
 export function getEditor(
   editmsgPath: string,
