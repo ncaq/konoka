@@ -3,6 +3,7 @@ name: pr
 description: Generate a GitHub pull request title and body from the current branch, then let the user review before creation in manual mode or create it without confirmation in auto mode. Use when the user wants to create a pull request.
 argument-hint: "[manual|auto] [base]"
 allowed-tools: >-
+  Bash(create-pull-request:*),
   Bash(konoka-pr-editor:*),
   Bash(prepare-editmsg:*),
   Bash(run-commit-msg-hook:*),
@@ -14,7 +15,6 @@ allowed-tools: >-
   Write,
   mcp__github__actions_get,
   mcp__github__actions_list,
-  mcp__github__create_pull_request,
   mcp__github__custom_properties_read,
   mcp__github__find_duplicate,
   mcp__github__get_automation,
@@ -46,7 +46,6 @@ allowed-tools: >-
   mcp__github__issue_artifact_read,
   mcp__github__issue_dependency_read,
   mcp__github__issue_read,
-  mcp__github__issue_write,
   mcp__github__list_automation_revisions,
   mcp__github__list_automations,
   mcp__github__list_available_automation_tools,
@@ -88,7 +87,6 @@ allowed-tools: >-
   mcp__github__ui_get,
   mcp__plugin_hm_github__actions_get,
   mcp__plugin_hm_github__actions_list,
-  mcp__plugin_hm_github__create_pull_request,
   mcp__plugin_hm_github__custom_properties_read,
   mcp__plugin_hm_github__find_duplicate,
   mcp__plugin_hm_github__get_automation,
@@ -120,7 +118,6 @@ allowed-tools: >-
   mcp__plugin_hm_github__issue_artifact_read,
   mcp__plugin_hm_github__issue_dependency_read,
   mcp__plugin_hm_github__issue_read,
-  mcp__plugin_hm_github__issue_write,
   mcp__plugin_hm_github__list_automation_revisions,
   mcp__plugin_hm_github__list_automations,
   mcp__plugin_hm_github__list_available_automation_tools,
@@ -431,41 +428,67 @@ show-editmsg <PULLREQ_EDITMSGのパス>
 
 # PRの作成
 
-GitHub MCPの`create_pull_request`でPRを作成してください。
+`Bash`ツールで補助コマンドの`create-pull-request`を1回だけ実行して、PRを作成してください。
+`PULLREQ_EDITMSG`の1行目をタイトル、空行より後を本文としてPRを作成し、
+続けてアサインとラベルを設定します。
 
-- `owner`、`repo`、`head`、`base`: `sync-and-push`の出力の同じ名前のキーの値です。
+```bash
+create-pull-request --owner 'ncaq' --repo 'konoka' --head 'feat' --base 'master' --assignee 'ncaq' --label 'Type: Feature' --label 'Priority: Medium' '<PULLREQ_EDITMSGのパス>'
+```
+
+- `--owner`、`--repo`、`--head`、`--base`: `sync-and-push`の出力の同じ名前のキーの値です。
   forkからのPRでは`head`が`current`と異なるので、`head`を`current`で代用しません。
-- `title`: `PULLREQ_EDITMSG`の1行目です。
-- `body`: `PULLREQ_EDITMSG`の空行より後の本文です。
-- `maintainer_can_modify`: `true`にします。
-  forkからのPRでも、maintainerがブランチを直接修正できるようにするためです。
-- `draft`: ユーザが明示的に指示した場合だけ`true`にし、それ以外は省略します。
+- `--assignee`: アサインするユーザのloginです。
+  複数いる場合は、ユーザごとに`--assignee`を繰り返します。
+- `--label`: 付与するラベルです。
+  複数ある場合は、ラベルごとに`--label`を繰り返します。
+  付与するラベルが無ければ指定しません。
+- `--draft`: ユーザが明示的に指示した場合だけ指定します。
 
-organizationが所有するforkからのPRなど、
-`maintainer_can_modify`が原因で作成に失敗した場合は、
-`maintainer_can_modify`を省略して作成し直してください。
-
-返ってきたPRの番号とURLを、以降で使います。
-
-# アサインとラベルの設定
-
-PRを作成するAPIはアサインとラベルを同時に設定できないので、
-作成の直後にGitHub MCPの`issue_write`で設定します。
-アサインとラベルが付いていない時間を短くするために、
-PRの作成との間に他の処理を挟まず、1回の呼び出しで両方を設定してください。
 アサインとラベルは、PR内容の準備で決めたものを使います。
 
-- `method`: `"update"`
-- `owner`、`repo`: `sync-and-push`の出力の同じ名前のキーの値です。
-- `issue_number`: 作成したPRの番号です。
-- `assignees`: アサインするユーザのloginの配列です。
-- `labels`: 付与するラベルの配列です。付与するラベルが無ければ省略します。
+それぞれの値は、`sync-and-push`の引数と同じく、単一引用符で囲んだ別々の引数として渡します。
+値に単一引用符が含まれる場合は、その単一引用符を`'\''`に置き換えます。
+ブランチ名にはシェルのメタ文字が、ラベルには空白が含まれることがあるためです。
 
-他人のリポジトリへのPRなどでは、権限が足りずにこの設定が失敗することがあります。
-その場合もPRは作成済みなので、作成し直さず、
-PRは作成できたがアサインやラベルを設定できなかったことを報告してください。
+forkからのPRでもmaintainerがブランチを直接修正できるように、
+`create-pull-request`は`maintainer_can_modify`を有効にして作成します。
+organizationが所有するforkからのPRなど、それが原因で作成できない場合は、
+無効にして作成し直すところまで`create-pull-request`が行います。
+
+成功していれば、以下の4つのキーが`key=value`の形で1行ずつ出力されています。
+
+- `number`: 作成したPRの番号です。
+- `url`: 作成したPRのURLです。
+- `maintainer_can_modify`: `maintainer_can_modify`を有効にして作成できたかを、
+  `true`か`false`で表します。
+- `metadata`: アサインとラベルの設定の結果です。
+  `set`は設定できたこと、
+  `skipped`は設定するものが無かったこと、
+  `failed`は設定に失敗したことを表します。
+
+## アサインとラベルの設定に失敗していた場合
+
+`metadata`が`failed`の場合は、PRは作成できていますが、アサインとラベルが設定されていません。
+他人のリポジトリへのPRなどでは、権限が足りずに設定できないことがあります。
+理由が`Failed to set assignees and labels`で始まるエラーとして出力されています。
+PRは作成済みなので、`create-pull-request`を実行し直さず、
+PRは作成できたがアサインやラベルを設定できなかったことを、理由と合わせて報告してください。
+
+## 失敗していた場合
+
+4つのキーが揃っていない場合は、PRを作成できていません。
+出力されたエラーメッセージをそのままユーザに報告して終了してください。
+`create-pull-request`は副作用のあるコマンドなので、このスキルの中で実行し直しません。
+GitHub MCPやGitHub CLIで作成し直すこともしません。
+
+`Failed to create Octokit client`で始まるエラーは、GitHubの認証情報を取得できなかったことを表します。
+`GH_TOKEN`などの環境変数にトークンを設定するか、
+`gh auth login`でGitHub CLIにログインするようユーザに促してください。
 
 # 完了報告
 
 PRのURL、アサインしたユーザ、付与したラベルを報告してください。
+`maintainer_can_modify`が`false`だった場合は、
+maintainerによるブランチの修正を許可せずに作成したことも伝えます。
 タイトルと本文は作成の前に提示済みなので、全文を繰り返す必要はありません。

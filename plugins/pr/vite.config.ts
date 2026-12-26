@@ -16,6 +16,7 @@ export default defineConfig({
     minify: false,
     rollupOptions: {
       input: {
+        "create-pull-request": "src/bin/create-pull-request.ts",
         "konoka-editor": "src/bin/konoka-editor.ts",
         "prepare-editmsg": "src/bin/prepare-editmsg.ts",
         "read-contributing": "src/bin/read-contributing.ts",
