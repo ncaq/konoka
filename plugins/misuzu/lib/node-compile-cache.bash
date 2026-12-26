@@ -10,6 +10,13 @@
 # ログアウトを跨いで残る一方で、
 # 使われなくなった古いキャッシュはsystemd-tmpfilesのような掃除の仕組みが消してくれます。
 konoka_enable_node_compile_cache() {
+  # CIでは有効にしません。
+  # 使い捨ての環境ではキャッシュが次の実行まで残らず、得られる効果が小さいためです。
+  # `CI`はGitHub Actionsをはじめ多くのCIが設定する環境変数です。
+  if [ -n "${CI:-}" ]; then
+    return
+  fi
+
   # 利用者が自分でキャッシュの置き場を決めている場合は、その指定に従います。
   if [ -n "${NODE_COMPILE_CACHE:-}" ]; then
     return

@@ -633,6 +633,47 @@
               ) githubSkills;
               pkgs.runCommand "allowed-tools-sync" { } "touch $out";
 
+            # プラグインはそれぞれ単独でインストールされ、
+            # プラグインのディレクトリの外にあるファイルは参照できないため、
+            # 共通のコードは同じ内容のファイルを各プラグインに重複して置いている。
+            # 片方だけ更新して内容がずれた状態を検出する。
+            duplicated-files-sync =
+              let
+                # 置いている全てのnpmプラグインで同じ内容であるべきファイルの、
+                # プラグインのディレクトリからの相対パス。
+                duplicatedFiles = [
+                  "lib/node-compile-cache.bash"
+                  "src/get-editor.ts"
+                  "src/positive-int.ts"
+                  "src/work-directory.ts"
+                  "test/fake-command.ts"
+                  "test/get-editor.test.ts"
+                  "test/work-directory.test.ts"
+                ];
+                pathIn = file: pluginName: pluginDirOf pluginName + "/${file}";
+                pluginsHaving =
+                  file: builtins.filter (pluginName: builtins.pathExists (pathIn file pluginName)) npmPluginNames;
+                assertSynced =
+                  file:
+                  let
+                    plugins = pluginsHaving file;
+                    reference = builtins.head plugins;
+                  in
+                  # ファイルの移動や削除で比較の対象が無くなったまま成功しないように、
+                  # 複数のプラグインに置かれていることを確かめる。
+                  assert lib.assertMsg (
+                    builtins.length plugins >= 2
+                  ) "${file}を置いているプラグインが2つ未満です: [${toString plugins}]";
+                  lib.all (
+                    pluginName:
+                    lib.assertMsg (
+                      builtins.readFile (pathIn file pluginName) == builtins.readFile (pathIn file reference)
+                    ) "plugins/${pluginName}/${file}の内容がplugins/${reference}/${file}と一致しません"
+                  ) plugins;
+              in
+              assert lib.all assertSynced duplicatedFiles;
+              pkgs.runCommand "duplicated-files-sync" { } "touch $out";
+
             lint-agnix =
               pkgs.runCommand "lint-agnix"
                 {
