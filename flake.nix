@@ -645,6 +645,7 @@
                   "src/get-editor.ts"
                   "src/positive-int.ts"
                   "src/work-directory.ts"
+                  "test/fake-command.ts"
                   "test/get-editor.test.ts"
                   "test/work-directory.test.ts"
                 ];
