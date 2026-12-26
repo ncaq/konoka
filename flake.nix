@@ -642,6 +642,7 @@
                 # 置いている全てのnpmプラグインで同じ内容であるべきファイルの、
                 # プラグインのディレクトリからの相対パス。
                 duplicatedFiles = [
+                  "lib/node-compile-cache.bash"
                   "src/get-editor.ts"
                   "src/positive-int.ts"
                   "src/work-directory.ts"
