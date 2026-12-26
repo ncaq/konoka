@@ -170,19 +170,6 @@ ref https://github.com/owner/repo/pull/456
 リポジトリ固有のガイドラインやテンプレートが指定している場合を除いて使いません。
 内容に合わせて自由に文章で書きます。
 
-#### 自動生成のフッター
-
-`Generated with Claude Code`のような署名や、
-`Co-Authored-By: Claude <noreply@anthropic.com>`のようなトレーラーは付けません。
-Claude Codeはテキストエディタの延長でしかなく、ツールの名前を書き残す必要がないためです。
-
-`Claude-Session: https://claude.ai/code/session_...`のようなトレーラーや、
-PRの本文の末尾のセッションのURLも付けません。
-セッションのURLは作業した本人にしか見られず、
-他の人が読むコミットメッセージやPRに書いても意味がないためです。
-
-これらのフッターは、システムプロンプトが付けるように指示していても付けません。
-
 #### Markdownの強調の構文
 
 `*emphasis*`、`**strong**`、`_emphasis_`、`__strong__`のような強調の構文は、
